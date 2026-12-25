@@ -20,7 +20,7 @@ static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
 static Preferences prefs;
 static lv_disp_draw_buf_t drawBuf;
 static lv_color_t drawPixels[SCREEN_W * 18];
-static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;
+static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;\nstatic lv_obj_t *clockExtraLabel = nullptr;
 static lv_obj_t *keyboard = nullptr;
 static String selectedSsid;
 static bool btEnabled = false;
@@ -551,8 +551,10 @@ static void showClock() {
     makeLabel(body, "SYS.CLOCK // NTP SYNC", 12, GREEN);
   }
   lv_obj_t *d = makeLabel(body, dateBuf, 13, DIM); lv_obj_align(d, LV_ALIGN_CENTER, 0, 20);
-  if (stopwatchRunning) { char sw[32]; snprintf(sw, sizeof(sw), "Stopwatch: %lu sec", (unsigned long)((millis()-stopwatchStart)/1000)); makeLabel(body, sw, 12, GREEN); }
-  if (timerRunning) { uint32_t elapsed = millis()/1000 - timerEpoch; uint32_t left = elapsed >= timerDuration ? 0 : timerDuration-elapsed; char tm[32]; snprintf(tm, sizeof(tm), "Timer: %02lu:%02lu", (unsigned long)(left/60), (unsigned long)(left%60)); makeLabel(body, tm, 12, left ? GREEN : RED); if (!left) timerRunning = false; }
+  if (stopwatchRunning || timerRunning) {
+    clockExtraLabel = makeLabel(body, "", 12, GREEN);
+    lv_obj_align(clockExtraLabel, LV_ALIGN_CENTER, 0, 48);
+  }
   String net = WiFi.isConnected() ? "Wi-Fi " + WiFi.localIP().toString() : "Wi-Fi offline";
   lv_obj_t *n = makeLabel(body, net.c_str(), 11, DIM); lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, -5);
   makeButton(body, "Change face", nextClockEvent, nullptr, 90, 28);
@@ -732,6 +734,19 @@ static void showHome() {
 
 static void appTick(lv_timer_t *) {
   setStatus();
+  if (clockExtraLabel) {
+    char line[40];
+    if (stopwatchRunning) {
+      snprintf(line, sizeof(line), "Stopwatch: %lu sec", (unsigned long)((millis()-stopwatchStart)/1000));
+      lv_label_set_text(clockExtraLabel, line);
+    } else if (timerRunning) {
+      uint32_t elapsed = millis()/1000 - timerEpoch;
+      uint32_t left = elapsed >= timerDuration ? 0 : timerDuration-elapsed;
+      snprintf(line, sizeof(line), "Timer: %02lu:%02lu", (unsigned long)(left/60), (unsigned long)(left%60));
+      lv_label_set_text(clockExtraLabel, line);
+      if (!left) { timerRunning = false; lv_obj_set_style_text_color(clockExtraLabel, lv_color_hex(RED), 0); }
+    }
+  }
   int scan = WiFi.scanComplete();
   if (wifiScanPending && scan >= 0) { wifiScanPending = false; showWifi(); }
 }
