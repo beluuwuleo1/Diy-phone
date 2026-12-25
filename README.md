@@ -1,9 +1,8 @@
 # DIY Phone — ESP32 CYD firmware
 
-PlatformIO / Arduino firmware for ESP32-2432S028R using LVGL 8.3, TFT_eSPI and XPT2046.
+PlatformIO / Arduino firmware for the ESP32-2432S028R (Cheap Yellow Display), using LVGL 8.3, TFT_eSPI and XPT2046 touch.
 
-> **Status: early firmware foundation, not a finished implementation of every requested feature.**
-> This work is committed directly to `main`; no pull request was opened. Review the limitations below before flashing.
+> **Project status:** this is an early firmware foundation. The features below are implemented in the source, but a successful current GitHub Actions build and a complete hardware test have not yet been confirmed. Do not treat unfinished items as working.
 
 ## Hardware
 
@@ -17,76 +16,101 @@ Common resistive CYD pin map:
 | XPT2046 CS / IRQ | 33 / 36 |
 | microSD CS | 5 |
 
-The UI runs at 320×240 landscape after rotation. Check the actual panel controller on your board. The default build is ILI9341; a separate ST7789 environment is included.
+The UI is configured for 320×240 landscape after rotation. Check the actual display controller on your board. The default build is ILI9341; a separate ST7789 environment is included.
+
+## Implemented features
+
+These features have corresponding code paths in the current firmware source:
+
+- **LVGL display shell:** black background, status bar, time/Wi-Fi/Bluetooth status text, Home navigation and touchscreen input.
+- **Home launcher:** entry points for Wi-Fi, Bluetooth, clock, network-device controls and companion tools.
+- **Wi-Fi setup:** asynchronous network scan, selectable SSIDs, password entry using the on-screen keyboard, credential storage in ESP32 NVS, and reconnect using saved credentials at startup.
+- **Clock:** NTP time/date synchronization, three selectable clock-face layouts, and saved clock-face preference.
+- **BLE HID peripheral:** advertises as “DIY Phone Remote” and exposes keyboard, mouse and consumer-control HID reports.
+- **BLE discovery:** scans nearby BLE advertisements and displays discovered device names and addresses.
+- **Media controls:** sends BLE consumer-control commands for play/pause, previous/next, volume and mute when a HID host is connected.
+- **Basic keyboard input:** sends BLE HID key reports for supported lowercase letters and digits.
+- **Basic mouse buttons:** sends BLE HID left- and right-click reports.
+- **Wi-Fi power-save toggle:** the companion screen can enable or disable Wi-Fi sleep mode.
+- **Browser flasher source:** `index.html` contains a Web Serial interface that reads a published firmware manifest and transfers the selected images to an ESP32. It requires a successful Pages deployment and a browser with Web Serial support.
+
+## Partial features and limitations
+
+These are present only in part and should not be described as fully working:
+
+- Bluetooth Classic inquiry reports discovered names to USB serial; it does not populate the on-screen device list.
+- The trackpad screen has click and sensitivity controls, but touch-drag pointer movement and edge scrolling are not implemented.
+- The analog-style clock is text, not a drawn clock face.
+- Stopwatch and countdown timer behavior/display are incomplete.
+- The keyboard supports only a limited set of alphanumeric keycodes; modifiers, navigation keys and international layouts are not implemented.
+- BLE HID requires pairing/connection from the host device. The firmware does not provide a full host-side Bluetooth pairing manager.
+
+## Not implemented
+
+- Automatic discovery of network devices.
+- A working router pause/unpause action out of the box. The HTTP adapter is inactive until configured with a real router API endpoint and matching payload.
+- Pi-hole integration.
+- GPS / NEO-6M support.
+- microSD file storage.
+- Automatic screen-orientation switching.
+- Full Classic Bluetooth HID/audio host support.
 
 ## Build
 
 ```sh
 pio run -e cyd_ili9341
+pio run -e cyd_st7789
+```
+
+To upload from PlatformIO:
+
+```sh
 pio run -e cyd_ili9341 -t upload
 pio device monitor
 ```
 
-For an ST7789 revision, use `cyd_st7789`. If colors or inversion are wrong, verify the controller and adjust the ST7789 inversion flag; board revisions are not interchangeable.
-
-## Implemented in this revision
-
-- LVGL black-theme launcher and top status bar (time, Wi-Fi, Bluetooth and Home).
-- Wi-Fi scan, network selection, masked password textarea, LVGL keyboard, NVS credential save and boot reconnect.
-- NTP clock/date view and saved clock-face selection (digital, terminal and text-based analog-style layouts).
-- BLE HID peripheral service with keyboard, relative mouse and consumer-control report characteristics.
-- BLE device scan/list.
-- Editable home-lab device entries and a configurable HTTP POST adapter for a router API.
-
-## Known gaps — these are not complete features
-
-- Bluetooth Classic inquiry currently writes discovered names to USB serial, not to the on-screen list. Classic HID/audio host pairing and connection management are not implemented.
-- BLE keyboard forwarding currently handles only a limited set of alphanumeric keycodes. Full modifiers, navigation keys and international layouts are not implemented.
-- The trackpad view has click/sensitivity controls, but drag-to-relative-pointer conversion and the right-edge scroll strip are not implemented.
-- The analog clock is a text layout, not a drawn dial. Stopwatch elapsed-time display and countdown timer are incomplete.
-- Network devices are user-entered examples, not discovered automatically. The router action is inactive until a real endpoint is configured. Pi-hole integration is not included.
-- GPS / NEO-6M, SD-card storage and automatic orientation switching are not implemented.
-
-These limitations are stated explicitly rather than simulated with fake success messages. This is a firmware foundation, not yet the complete device described in the original specification.
+For an ST7789 revision, use `cyd_st7789`. Board revisions are not interchangeable; verify the controller before flashing.
 
 ## Configuration
 
 Edit `src/main.cpp`:
 
-- Replace the example `labDevices[]` with devices on a network you administer.
-- Set `ROUTER_CONTROL_URL` to the exact documented endpoint of your router. The adapter substitutes `{ip}`, `{mac}` and `{action}`, and sends a JSON body. Router APIs differ; verify the endpoint and payload against your router's documentation.
-- Set `ROUTER_BEARER_TOKEN` only if required. Do not commit real credentials or tokens to a public repository.
+- Replace the example `labDevices[]` entries with devices on a network you administer.
+- Set `ROUTER_CONTROL_URL` to the exact documented endpoint of your router. The adapter substitutes `{ip}`, `{mac}` and `{action}`, then sends a JSON body.
+- Set `ROUTER_BEARER_TOKEN` only if your router requires one. Never commit real credentials or tokens to a public repository.
 
 Wi-Fi credentials are stored in ESP32 NVS using Preferences.
 
-## Notes
-
-Many CYD variants have limited RAM and no PSRAM. Wi-Fi scanning, BLE and LVGL share resources; keep future UI callbacks non-blocking.
-
-
 ## Browser flasher (GitHub Pages)
 
-The repository now includes a Web Serial flasher at the project Pages root.
+The repository includes a Web Serial flasher at the project Pages root:
 
 - Entry page: `index.html`
 - Pages workflow: `.github/workflows/pages.yml`
 - Published firmware manifest: `firmware/manifest.json` (generated by Actions)
-- Firmware builds: ILI9341 and ST7789 PlatformIO environments
+- Firmware targets: ILI9341 and ST7789
 
-The Pages workflow builds both firmware targets, copies the bootloader, partition table, Arduino boot app and application image into the Pages artifact, then deploys the site. The browser flashes those four images at their ESP32 flash offsets using Espressif's `esptool-js`.
+The Pages workflow is intended to build both PlatformIO targets, package the ESP32 bootloader, partition table, Arduino boot app and application image, then deploy the flasher site. **The site and firmware are not considered available until the workflow completes successfully.**
 
-After the workflow succeeds, open:
+After a successful deployment, open:
 
 `https://beluuwuleo1.github.io/Diy-phone/`
 
-If Pages has not been enabled for this repository yet, open **Settings → Pages**, set **Source** to **GitHub Actions**, and save. GitHub documents the Pages workflow deployment model here: https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+If Pages has not been enabled for this repository, open **Settings → Pages** and set the publishing source to **GitHub Actions**.
 
 ### Browser flashing requirements
 
-- Use a browser with Web Serial support (desktop Chrome or Edge is the most reliable).
+- Desktop Chrome or Edge is the recommended environment; Android browser Web Serial support varies and is not guaranteed by this page.
 - Open the HTTPS GitHub Pages URL, not a local file URL.
-- Connect the CYD over a USB data cable.
-- Choose the correct ILI9341 or ST7789 build for the actual board.
-- Keep the USB cable connected until the flasher reports success.
+- Connect the CYD with a USB data cable.
+- Select the build matching the actual display controller.
+- Keep the USB cable connected until flashing finishes.
 
-The web flasher does not compile firmware in the browser. GitHub Actions compiles the PlatformIO source and publishes the resulting binaries. The browser only transfers those binaries to the ESP32.
+The browser does not compile the firmware. GitHub Actions builds the PlatformIO source and publishes binaries; the browser transfers those binaries to the ESP32.
+
+## Safety and project notes
+
+- A mismatched display-controller build can cause a blank or incorrectly rendered display. It normally does not mean the board is permanently damaged.
+- Do not unplug the board during flashing.
+- Many CYD variants have limited RAM and no PSRAM. Wi-Fi scanning, BLE and LVGL share resources, so future callbacks should remain non-blocking.
+- No mockup image is embedded in this README.
