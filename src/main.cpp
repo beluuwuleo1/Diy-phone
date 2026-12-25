@@ -424,7 +424,12 @@ static void showSystemMonitor() {
   makeButton(body, "Back", [](lv_event_t *) { showControlCenter(); }, nullptr, 90, 30);
 }
 
-static void saveWallpaper(uint32_t color) {\n  wallpaperColor = color;\n  prefs.begin("diy-phone", false); prefs.putUInt("wallpaper", wallpaperColor); prefs.end();\n}\n\nstatic void saveAccent(uint32_t color) {
+static void saveWallpaper(uint32_t color) {
+  wallpaperColor = color;
+  prefs.begin("diy-phone", false); prefs.putUInt("wallpaper", wallpaperColor); prefs.end();
+}
+
+static void saveAccent(uint32_t color) {
   accentColor = color;
   prefs.begin("diy-phone", false); prefs.putUInt("accent", accentColor); prefs.end();
 }
@@ -441,7 +446,16 @@ static void showSettings() {
       showSettings();
     }, (void *)(uintptr_t)colors[i], 86, 30);
   }
-  makeLabel(body, "Background", 13, DIM);\n  const uint32_t walls[] = {0x101827, 0x111318, 0x18243A, 0x251A30, 0x102923};\n  const char *wallNames[] = {"Midnight", "Charcoal", "Ocean", "Plum", "Forest"};\n  for (uint8_t i=0; i<5; ++i) makeButton(body, wallNames[i], [](lv_event_t *e) { saveWallpaper((uint32_t)(uintptr_t)lv_event_get_user_data(e)); showSettings(); }, (void *)(uintptr_t)walls[i], 86, 28);\n  makeLabel(body, "Brightness", 13, DIM);
+  makeLabel(body, "Background", 13, DIM);
+  const uint32_t walls[] = {0x101827, 0x111318, 0x18243A, 0x251A30, 0x102923};
+  const char *wallNames[] = {"Midnight", "Charcoal", "Ocean", "Plum", "Forest"};
+  for (uint8_t i=0; i<5; ++i) {
+    makeButton(body, wallNames[i], [](lv_event_t *e) {
+      saveWallpaper((uint32_t)(uintptr_t)lv_event_get_user_data(e));
+      showSettings();
+    }, (void *)(uintptr_t)walls[i], 86, 28);
+  }
+  makeLabel(body, "Brightness", 13, DIM);
   lv_obj_t *slider = lv_slider_create(body);
   lv_obj_set_width(slider, SCREEN_W - 36);
   lv_slider_set_range(slider, 20, 255);
@@ -451,7 +465,12 @@ static void showSettings() {
     ledcWrite(7, backlightLevel);
     prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
   }, LV_EVENT_VALUE_CHANGED, nullptr);
-  makeButton(body, animationsEnabled ? "Animations: ON" : "Animations: OFF", [](lv_event_t *) { animationsEnabled = !animationsEnabled; prefs.begin("diy-phone", false); prefs.putBool("anim", animationsEnabled); prefs.end(); showSettings(); }, nullptr, 150, 30);\n  makeButton(body, use24Hour ? "Time format: 24-hour" : "Time format: 12-hour", [](lv_event_t *) {
+  makeButton(body, animationsEnabled ? "Animations: ON" : "Animations: OFF", [](lv_event_t *) {
+    animationsEnabled = !animationsEnabled;
+    prefs.begin("diy-phone", false); prefs.putBool("anim", animationsEnabled); prefs.end();
+    showSettings();
+  }, nullptr, 150, 30);
+  makeButton(body, use24Hour ? "Time format: 24-hour" : "Time format: 12-hour", [](lv_event_t *) {
     use24Hour = !use24Hour;
     prefs.begin("diy-phone", false); prefs.putBool("24h", use24Hour); prefs.end();
     showSettings();
@@ -737,7 +756,7 @@ void setup() {
   makeShell();
   showHome();
   ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
-  prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); use24Hour = prefs.getBool("24h", true); prefs.end();
+  prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true); prefs.end();
   ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
 }
