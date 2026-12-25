@@ -20,12 +20,24 @@ select{width:100%;background:#101010}.small{font-size:12px;color:var(--muted);li
 input[type=file]{display:none}.filelabel{display:block;text-align:center;cursor:pointer}.filelabel input{display:none}.log{background:#030303;border:1px solid var(--line);border-radius:10px;padding:12px;height:150px;overflow:auto;font:11px/1.55 ui-monospace,monospace;color:#aaa;white-space:pre-wrap}
 .footer{color:#666;text-align:center;font-size:11px;margin-top:26px}.check{display:flex;gap:9px;align-items:flex-start;color:#aaa;font-size:12px;line-height:1.5;margin:12px 0}.check input{accent-color:var(--green);margin-top:2px}
 a{color:var(--green)}.hidden{display:none!important}
+.tabs{display:flex;gap:8px;margin:-10px 0 24px;padding:5px;border:1px solid var(--line);border-radius:14px;background:#080808}
+.tab{flex:1;min-height:42px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--muted);font-weight:700}
+.tab.active{background:#171717;border-color:#343434;color:var(--green)}
+.emu-frame{border:1px solid var(--line);border-radius:12px;background:#050505;padding:14px}
+.emu-actions{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0}
+.emu-actions a{display:inline-flex;align-items:center;justify-content:center;flex:1;min-height:46px;padding:12px 14px;border-radius:11px;border:1px solid #333;background:#151515;color:#fff;text-decoration:none;font-weight:700;text-align:center}
+.emu-actions a.primary-link{background:var(--green);border-color:var(--green);color:#080808}
 @media(min-width:600px){main{padding-top:42px}.card{padding:22px}}
 </style>
 </head>
 <body>
 <main>
  <div class="top"><div class="brand">DIY PHONE <span style="color:#777">/ TOOLS</span></div><div class="pill">ESP32 WEB FLASHER</div></div>
+ <nav class="tabs" aria-label="Project tools">
+  <button class="tab active" id="flashTab" type="button" aria-selected="true">Flash firmware</button>
+  <button class="tab" id="tryTab" type="button" aria-selected="false">Try it out!</button>
+ </nav>
+ <section id="flashPanel">
  <h1>Flash your<br>CYD. <span style="color:var(--green)">Simply.</span></h1>
  <p class="sub">Install DIY Phone firmware directly from your browser. Connect your ESP32-2432S028R over USB, select the matching display build, and flash.</p>
 
@@ -62,6 +74,35 @@ Waiting for action…</div>
   <div class="cardhead"><span class="num">i</span><h2>IMPORTANT NOTES</h2></div>
   <p class="small">• This tool uses Web Serial and works best in desktop Chrome or Edge. Browser and Android device support varies; if the Connect button is unavailable, use a supported desktop browser.<br>• GitHub Pages must be opened over HTTPS. USB data cable required; charge-only cables won't work.<br>• Select the display build matching your exact CYD controller. A wrong display build may produce a blank or incorrect screen.<br>• Never unplug the board during flashing. Keep the device connected until the tool reports completion.<br>• Firmware is built from this repository's source by GitHub Actions. If no firmware has been published yet, wait for the first successful Pages deployment.</p>
   <p class="small"><a href="https://github.com/beluuwuleo1/Diy-phone">Source code on GitHub ↗</a></p>
+ </section>
+ </section>
+ <section id="tryPanel" class="hidden">
+  <h1>Try it <span style="color:var(--green)">out.</span></h1>
+  <p class="sub">Run the same compiled ESP32 firmware in Espressif's browser emulator — no physical board required.</p>
+  <div class="card">
+   <div class="cardhead"><span class="num">01</span><h2>GET YOUR EMULATOR FIRMWARE</h2></div>
+   <label class="small" for="emuTarget">Choose the matching CYD firmware build</label>
+   <select id="emuTarget">
+    <option value="ili9341">CYD • ILI9341</option>
+    <option value="st7789">CYD • ST7789</option>
+   </select>
+   <div class="emu-actions">
+    <a class="primary-link" id="downloadMerged" href="./firmware/ili9341/merged.bin" download="diy-phone-ili9341-merged.bin">Download emulator firmware</a>
+    <a href="https://espressif.github.io/esp-emulator/" target="_blank" rel="noopener">Open ESP32 emulator ↗</a>
+   </div>
+   <p class="small">In the emulator, choose the ESP32 chip, load the downloaded <code>.bin</code> in the Firmware box, then press Run. The emulator runs the compiled firmware itself, not a recreated UI.</p>
+  </div>
+  <div class="card">
+   <div class="cardhead"><span class="num">02</span><h2>WHAT WORKS / WHAT DOESN'T</h2></div>
+   <p class="small"><strong style="color:#b8ff62">Real firmware execution:</strong> CPU, boot process, UART console, GPIO, and supported ESP32 peripherals are emulated by Espressif's emulator.</p>
+   <p class="small"><strong style="color:#fff">CYD display and touch:</strong> the ILI9341/ST7789 screen and XPT2046 touch controller are not wired into this emulator yet. The firmware can execute, but its actual phone screen won't be rendered and taps won't reach LVGL in this first version.</p>
+   <p class="small">Wi-Fi and Bluetooth support depend on the emulator's supported peripheral implementation and the firmware build. Hardware-specific behavior may differ from a physical CYD.</p>
+  </div>
+  <div class="card">
+   <div class="cardhead"><span class="num">03</span><h2>EMULATOR CONSOLE</h2></div>
+   <p class="small">The emulator provides a UART console, GPIO controls, CPU/register and memory views. Use the console to inspect startup logs and runtime errors.</p>
+   <p class="small"><a href="https://github.com/espressif/esp-emulator/blob/main/docs/guides/BROWSER.md" target="_blank" rel="noopener">Read the browser emulator guide ↗</a> · <a href="https://github.com/espressif/esp-emulator/blob/main/docs/guides/PARTS.md" target="_blank" rel="noopener">Learn about virtual hardware parts ↗</a></p>
+  </div>
  </section>
  <div class="footer">DIY PHONE • OPEN-SOURCE ESP32 PROJECT</div>
 </main>
@@ -197,6 +238,22 @@ async function flashDevice() {
     updateButtons();
   }
 }
+function selectTab(which) {
+  const isTry = which === "try";
+  $("flashPanel").classList.toggle("hidden", isTry);
+  $("tryPanel").classList.toggle("hidden", !isTry);
+  $("flashTab").classList.toggle("active", !isTry);
+  $("tryTab").classList.toggle("active", isTry);
+  $("flashTab").setAttribute("aria-selected", String(!isTry));
+  $("tryTab").setAttribute("aria-selected", String(isTry));
+}
+$("flashTab").addEventListener("click", () => selectTab("flash"));
+$("tryTab").addEventListener("click", () => selectTab("try"));
+$("emuTarget").addEventListener("change", () => {
+  const target = $("emuTarget").value;
+  $("downloadMerged").href = "./firmware/" + target + "/merged.bin";
+  $("downloadMerged").download = "diy-phone-" + target + "-merged.bin";
+});
 $("connect").addEventListener("click", connectDevice);
 $("disconnect").addEventListener("click", disconnectDevice);
 $("flash").addEventListener("click", flashDevice);
