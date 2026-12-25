@@ -46,6 +46,10 @@ static uint32_t wallpaperColor = 0x101827;
 static bool animationsEnabled = true;
 static uint8_t backlightLevel = 220;
 static bool use24Hour = true;
+static uint8_t homeFace = 0;
+static uint8_t homeClockStyle = 0;
+static uint8_t homeWidgetMode = 0;
+static uint32_t homeFaceColor = 0xEAF3FF;
 static bool monitorVisible = false;
 static String weatherLocation = "Bangkok";
 static double weatherLatitude = 13.7563;
@@ -79,6 +83,10 @@ static void showControlCenter();
 static void showSystemMonitor();
 static void showSettings();
 static void showWeather();
+static void showFacePicker();
+static void showAppLauncher();
+static void homeGestureEvent(lv_event_t *e);
+static void showWidgetCustomizer(uint8_t widget);
 static void setStatus();
 static void setBlackStyle(lv_obj_t *obj);
 
@@ -772,61 +780,112 @@ static void showFeatureDock() {
   makeButton(body, "Weather", [](lv_event_t *) { showWeather(); }, nullptr, 90, 28);
 }
 
+static void showFacePicker() {
+  clearBody();
+  makeLabel(body, "Choose a face", 20);
+  const char *names[] = {"Modular", "Digital", "Weather", "Minimal"};
+  for (uint8_t i=0; i<4; ++i) {
+    makeButton(body, names[i], [](lv_event_t *e) {
+      homeFace = (uint8_t)(uintptr_t)lv_event_get_user_data(e);
+      prefs.begin("diy-phone", false); prefs.putUChar("homeFace", homeFace); prefs.end();
+      showHome();
+    }, (void *)(uintptr_t)i, 132, 34);
+  }
+  makeLabel(body, "Swipe left / right to switch faces", 11, DIM);
+  makeButton(body, "Done", [](lv_event_t *) { showHome(); }, nullptr, 90, 28);
+}
+static void showWidgetCustomizer(uint8_t widget) {
+  clearBody();
+  makeLabel(body, widget==0?"Clock widget":widget==1?"Weather widget":"Info widget", 18);
+  if (widget == 0) {
+    makeLabel(body, "Clock style", 12, DIM);
+    makeButton(body, "Digital", [](lv_event_t *) { homeClockStyle=0; showHome(); }, nullptr, 90, 30);
+    makeButton(body, "Minimal", [](lv_event_t *) { homeClockStyle=1; showHome(); }, nullptr, 90, 30);
+    makeButton(body, "Analog-style", [](lv_event_t *) { homeClockStyle=2; showHome(); }, nullptr, 110, 30);
+  } else {
+    makeLabel(body, "Widget content", 12, DIM);
+    makeButton(body, "Weather", [](lv_event_t *) { homeWidgetMode=0; showHome(); }, nullptr, 90, 30);
+    makeButton(body, "System status", [](lv_event_t *) { homeWidgetMode=1; showHome(); }, nullptr, 110, 30);
+    makeButton(body, "Date", [](lv_event_t *) { homeWidgetMode=2; showHome(); }, nullptr, 90, 30);
+  }
+  makeLabel(body, "Widget color", 12, DIM);
+  const uint32_t colors[] = {0xEAF3FF,0xF2D35C,0x85C8FF,0x8EE0BD,0xD6A6FF,0xFF9EAA};
+  const char *names[] = {"White","Gold","Blue","Mint","Violet","Rose"};
+  for (uint8_t i=0;i<6;i++) makeButton(body,names[i],[](lv_event_t *e){
+    homeFaceColor=(uint32_t)(uintptr_t)lv_event_get_user_data(e);
+    prefs.begin("diy-phone",false); prefs.putUInt("faceColor",homeFaceColor); prefs.end(); showHome();
+  },(void *)(uintptr_t)colors[i],82,28);
+  makeButton(body, "Done", [](lv_event_t *) { showHome(); }, nullptr, 90, 28);
+}
+static void homeGestureEvent(lv_event_t *e) {
+  if (lv_event_get_code(e) == LV_EVENT_LONG_PRESSED) { showFacePicker(); return; }
+  if (lv_event_get_code(e) != LV_EVENT_GESTURE) return;
+  lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
+  if (dir == LV_DIR_LEFT) { homeFace=(homeFace+1)%4; showHome(); }
+  else if (dir == LV_DIR_RIGHT) { homeFace=(homeFace+3)%4; showHome(); }
+  else if (dir == LV_DIR_TOP) showAppLauncher();
+  else if (dir == LV_DIR_BOTTOM) showControlCenter();
+}
+static void showAppLauncher() {
+  clearBody();
+  makeLabel(body, "Apps", 19);
+  makeButton(body,"Wi-Fi",[](lv_event_t *){showWifi();},nullptr,72,38);
+  makeButton(body,"Bluetooth",[](lv_event_t *){showBluetooth();},nullptr,82,38);
+  makeButton(body,"Clock",[](lv_event_t *){showClock();},nullptr,72,38);
+  makeButton(body,"Network",[](lv_event_t *){showNetworkPause();},nullptr,72,38);
+  makeButton(body,"Companion",[](lv_event_t *){showCompanion();},nullptr,92,38);
+  makeButton(body,"Weather",[](lv_event_t *){showWeather();},nullptr,72,38);
+  makeButton(body,"Monitor",[](lv_event_t *){showSystemMonitor();},nullptr,72,38);
+  makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
+  makeButton(body,"Home face",[](lv_event_t *){showHome();},nullptr,100,28);
+}
 static void showHome() {
   clearBody();
-
-  // Fixed left dock, matching a landscape in-car launcher.
-  lv_obj_t *dock = lv_obj_create(body);
-  lv_obj_set_size(dock, 42, SCREEN_H - 27);
-  lv_obj_set_pos(dock, 0, 0);
-  lv_obj_set_style_bg_color(dock, lv_color_hex(0x0B121F), 0);
-  lv_obj_set_style_bg_opa(dock, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_width(dock, 0, 0);
-  lv_obj_set_style_radius(dock, 0, 0);
-  lv_obj_set_style_pad_all(dock, 4, 0);
-
-  lv_obj_t *home = makeButton(dock, "H", [](lv_event_t *) { showHome(); }, nullptr, 32, 28);
-  lv_obj_set_pos(home, 0, 4);
-  lv_obj_t *w = makeButton(dock, "W", [](lv_event_t *) { showWifi(); }, nullptr, 32, 28);
-  lv_obj_set_pos(w, 0, 39);
-  lv_obj_t *b = makeButton(dock, "B", [](lv_event_t *) { showBluetooth(); }, nullptr, 32, 28);
-  lv_obj_set_pos(b, 0, 72);
-  lv_obj_t *c = makeButton(dock, "T", [](lv_event_t *) { showClock(); }, nullptr, 32, 28);
-  lv_obj_set_pos(c, 0, 105);
-  lv_obj_t *n = makeButton(dock, "N", [](lv_event_t *) { showNetworkPause(); }, nullptr, 32, 28);
-  lv_obj_set_pos(n, 0, 138);
-  lv_obj_t *a = makeButton(dock, "C", [](lv_event_t *) { showCompanion(); }, nullptr, 32, 28);
-  lv_obj_set_pos(a, 0, 171);
-
-  lv_obj_t *title = makeLabel(body, "Good to see you.", 20, WHITE);
-  lv_obj_set_pos(title, 54, 5);
-  lv_obj_t *subtitle = makeLabel(body, "DIY PHONE   /   ESP32 CYD", 10, 0xAAB8CE);
-  lv_obj_set_pos(subtitle, 56, 29);
-
-  // Five existing apps, arranged for the 320x240 landscape panel.
-  lv_obj_t *wifi = makeButton(body, "Wi-Fi\nSETTINGS", [](lv_event_t *) { showWifi(); }, nullptr, 78, 62);
-  lv_obj_set_pos(wifi, 54, 54);
-  lv_obj_t *bluetooth = makeButton(body, "Bluetooth\nDEVICES", [](lv_event_t *) { showBluetooth(); }, nullptr, 78, 62);
-  lv_obj_set_pos(bluetooth, 141, 54);
-  lv_obj_t *clock = makeButton(body, "Clock\nWIDGETS", [](lv_event_t *) { showClock(); }, nullptr, 78, 62);
-  lv_obj_set_pos(clock, 228, 54);
-  lv_obj_t *network = makeButton(body, "Network\nPAUSE", [](lv_event_t *) { showNetworkPause(); }, nullptr, 78, 62);
-  lv_obj_set_pos(network, 98, 128);
-  lv_obj_t *companion = makeButton(body, "Car\nCOMPANION", [](lv_event_t *) { showCompanion(); }, nullptr, 78, 62);
-  lv_obj_set_pos(companion, 185, 128);
-
-  lv_obj_t *tiles[] = {wifi, bluetooth, clock, network, companion};
-  const uint32_t colors[] = {0x173D78, 0x303E83, 0x3C465A, 0x59318A, 0x176B54};
-  for (uint8_t i = 0; i < 5; ++i) {
-    lv_obj_set_style_bg_color(tiles[i], lv_color_hex(colors[i]), 0);
-    lv_obj_set_style_bg_opa(tiles[i], LV_OPA_COVER, 0);
-    lv_obj_set_style_border_color(tiles[i], lv_color_hex(0x53647D), 0);
-    lv_obj_set_style_border_width(tiles[i], 1, 0);
-    lv_obj_set_style_radius(tiles[i], 11, 0);
-    if (animationsEnabled) animateTile(tiles[i], i * 45);
+  lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
+  lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_LONG_PRESSED, nullptr);
+  struct tm ti;
+  char timeBuf[16]="--:--", dateBuf[24]="Waiting for time";
+  if (getLocalTime(&ti,10)) {
+    strftime(timeBuf,sizeof(timeBuf),use24Hour?"%H:%M":"%I:%M %p",&ti);
+    strftime(dateBuf,sizeof(dateBuf),"%a, %d %b",&ti);
   }
+  lv_obj_t *date=makeLabel(body,dateBuf,16,0xF2D35C);
+  lv_obj_set_pos(date,8,4);
+  lv_obj_add_event_cb(date,homeGestureEvent,LV_EVENT_LONG_PRESSED,nullptr);
+  if (homeFace==0) {
+    lv_obj_t *clock=makeButton(body,timeBuf,[](lv_event_t *){showClock();},nullptr,145,72);
+    lv_obj_set_pos(clock,8,35);
+    lv_obj_set_style_bg_color(clock,lv_color_hex(0x111A28),0);
+    lv_obj_set_style_text_color(clock,lv_color_hex(homeFaceColor),0);
+    lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
+    lv_obj_t *music=makeButton(body,"♫  Music",[](lv_event_t *){showCompanion();},nullptr,126,48);
+    lv_obj_set_pos(music,8,119);
+    lv_obj_set_style_bg_color(music,lv_color_hex(0x111A28),0);
+    lv_obj_add_event_cb(music,[](lv_event_t *){showWidgetCustomizer(2);},LV_EVENT_LONG_PRESSED,nullptr);
+    lv_obj_t *weather=makeButton(body,"Weather",[](lv_event_t *){showWeather();},nullptr,126,48);
+    lv_obj_set_pos(weather,176,119);
+    lv_obj_set_style_bg_color(weather,lv_color_hex(0x111A28),0);
+    lv_obj_add_event_cb(weather,[](lv_event_t *){showWidgetCustomizer(1);},LV_EVENT_LONG_PRESSED,nullptr);
+    lv_obj_t *sub=makeLabel(body,homeClockStyle==2?"Analog-style":homeClockStyle==1?"Minimal clock":"Digital clock",12,DIM);
+    lv_obj_set_pos(sub,15,91);
+    lv_obj_t *widget=makeLabel(body,homeWidgetMode==0?weatherLocation.c_str():homeWidgetMode==1?"System status":"Date & calendar",11,DIM);
+    lv_obj_set_pos(widget,178,174);
+  } else if (homeFace==1) {
+    lv_obj_t *clock=makeLabel(body,timeBuf,42,homeFaceColor); lv_obj_align(clock,LV_ALIGN_CENTER,0,-20);
+    lv_obj_t *d=makeLabel(body,dateBuf,14,0xF2D35C); lv_obj_align(d,LV_ALIGN_CENTER,0,30);
+    lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
+  } else if (homeFace==2) {
+    makeLabel(body,"WEATHER",12,0xF2D35C);
+    lv_obj_t *w=makeLabel(body,weatherLocation.c_str(),20,homeFaceColor); lv_obj_align(w,LV_ALIGN_CENTER,0,-12);
+    makeLabel(body,"Tap Weather app for forecast",11,DIM);
+  } else {
+    lv_obj_t *clock=makeLabel(body,timeBuf,36,homeFaceColor); lv_obj_align(clock,LV_ALIGN_CENTER,0,-8);
+    lv_obj_t *d=makeLabel(body,dateBuf,12,DIM); lv_obj_align(d,LV_ALIGN_CENTER,0,27);
+    lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
+  }
+  lv_obj_t *hint=makeLabel(body,"← faces   hold: customize   ↑ apps   ↓ controls",9,DIM);
+  lv_obj_align(hint,LV_ALIGN_BOTTOM_MID,0,-2);
 }
-
 static void appTick(lv_timer_t *) {
   setStatus();
   if (clockExtraLabel) {
@@ -858,7 +917,7 @@ void setup() {
   disp.hor_res = SCREEN_W; disp.ver_res = SCREEN_H; disp.flush_cb = flushDisplay; disp.draw_buf = &drawBuf;
   lv_disp_drv_register(&disp);
   static lv_indev_drv_t indev; lv_indev_drv_init(&indev); indev.type = LV_INDEV_TYPE_POINTER; indev.read_cb = readTouch; lv_indev_drv_register(&indev);
-  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018); prefs.end();
+  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); homeFace=prefs.getUChar("homeFace",0); homeFaceColor=prefs.getUInt("faceColor",0xEAF3FF); weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018); prefs.end();
   WiFi.mode(WIFI_STA);
   connectSavedWifi();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
