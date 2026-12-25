@@ -95,13 +95,17 @@ static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uin
 static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *user = nullptr, int width = 135, int height = 38) {
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_size(b, width, height);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x151515), 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x454545), 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x202B3D), LV_STATE_DEFAULT);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x30435F), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x34435A), 0);
   lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_radius(b, 10, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0xF3F6FC), 0);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
   lv_obj_t *l = lv_label_create(b);
   lv_label_set_text(l, txt);
+  lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_center(l);
   return b;
 }
@@ -118,7 +122,8 @@ static void clearBody() {
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
-  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(0x101827), 0);
+  lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(body, 0, 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
@@ -139,12 +144,12 @@ static void setStatus() {
 
 static void makeShell() {
   root = lv_scr_act();
-  lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(root, lv_color_hex(0x0B111D), 0);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
   lv_obj_t *bar = lv_obj_create(root);
   lv_obj_set_size(bar, SCREEN_W, 26);
   lv_obj_set_pos(bar, 0, 0);
-  lv_obj_set_style_bg_color(bar, lv_color_hex(0x080808), 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B101B), 0);
   lv_obj_set_style_border_width(bar, 0, 0);
   lv_obj_set_style_pad_all(bar, 3, 0);
   statusTime = makeLabel(bar, "--:--", 14);
@@ -481,32 +486,73 @@ static void showCompanion() {
   }, nullptr, 120, 30);
 }
 
+static void animateTile(lv_obj_t *tile, uint32_t delayMs) {
+  lv_obj_set_style_opa(tile, 0, 0);
+  lv_anim_t a;
+  lv_anim_init(&a);
+  lv_anim_set_var(&a, tile);
+  lv_anim_set_values(&a, 0, 255);
+  lv_anim_set_time(&a, 260);
+  lv_anim_set_delay(&a, delayMs);
+  lv_anim_set_exec_cb(&a, [](void *obj, int32_t value) {
+    lv_obj_set_style_opa((lv_obj_t *)obj, (lv_opa_t)value, 0);
+  });
+  lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+  lv_anim_start(&a);
+}
+
 static void showHome() {
   clearBody();
 
-  lv_obj_t *title = makeLabel(body, "DIY PHONE", 20);
-  lv_obj_set_pos(title, 8, 2);
-  lv_obj_t *subtitle = makeLabel(body, "CYD  /  BLACK UI", 11, DIM);
-  lv_obj_set_pos(subtitle, 10, 26);
+  // Fixed left dock, matching a landscape in-car launcher.
+  lv_obj_t *dock = lv_obj_create(body);
+  lv_obj_set_size(dock, 42, SCREEN_H - 27);
+  lv_obj_set_pos(dock, 0, 0);
+  lv_obj_set_style_bg_color(dock, lv_color_hex(0x0B121F), 0);
+  lv_obj_set_style_bg_opa(dock, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_width(dock, 0, 0);
+  lv_obj_set_style_radius(dock, 0, 0);
+  lv_obj_set_style_pad_all(dock, 4, 0);
 
-  // Explicit tile positions keep the launcher readable on the 320x240 panel.
-  lv_obj_t *wifi = makeButton(body, "Wi-Fi settings", [](lv_event_t *) { showWifi(); }, nullptr, 148, 42);
-  lv_obj_set_pos(wifi, 8, 52);
-  lv_obj_t *bluetooth = makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, 148, 42);
-  lv_obj_set_pos(bluetooth, 164, 52);
-  lv_obj_t *clock = makeButton(body, "Clock & widgets", [](lv_event_t *) { showClock(); }, nullptr, 148, 42);
-  lv_obj_set_pos(clock, 8, 102);
-  lv_obj_t *network = makeButton(body, "Network pause", [](lv_event_t *) { showNetworkPause(); }, nullptr, 148, 42);
-  lv_obj_set_pos(network, 164, 102);
-  lv_obj_t *companion = makeButton(body, "Car companion", [](lv_event_t *) { showCompanion(); }, nullptr, 304, 42);
-  lv_obj_set_pos(companion, 8, 152);
+  lv_obj_t *home = makeButton(dock, "H", [](lv_event_t *) { showHome(); }, nullptr, 32, 28);
+  lv_obj_set_pos(home, 0, 4);
+  lv_obj_t *w = makeButton(dock, "W", [](lv_event_t *) { showWifi(); }, nullptr, 32, 28);
+  lv_obj_set_pos(w, 0, 39);
+  lv_obj_t *b = makeButton(dock, "B", [](lv_event_t *) { showBluetooth(); }, nullptr, 32, 28);
+  lv_obj_set_pos(b, 0, 72);
+  lv_obj_t *c = makeButton(dock, "T", [](lv_event_t *) { showClock(); }, nullptr, 32, 28);
+  lv_obj_set_pos(c, 0, 105);
+  lv_obj_t *n = makeButton(dock, "N", [](lv_event_t *) { showNetworkPause(); }, nullptr, 32, 28);
+  lv_obj_set_pos(n, 0, 138);
+  lv_obj_t *a = makeButton(dock, "C", [](lv_event_t *) { showCompanion(); }, nullptr, 32, 28);
+  lv_obj_set_pos(a, 0, 171);
+
+  lv_obj_t *title = makeLabel(body, "Good to see you.", 20, WHITE);
+  lv_obj_set_pos(title, 54, 5);
+  lv_obj_t *subtitle = makeLabel(body, "DIY PHONE   /   ESP32 CYD", 10, 0xAAB8CE);
+  lv_obj_set_pos(subtitle, 56, 29);
+
+  // Five existing apps, arranged for the 320x240 landscape panel.
+  lv_obj_t *wifi = makeButton(body, "Wi-Fi\nSETTINGS", [](lv_event_t *) { showWifi(); }, nullptr, 78, 62);
+  lv_obj_set_pos(wifi, 54, 54);
+  lv_obj_t *bluetooth = makeButton(body, "Bluetooth\nDEVICES", [](lv_event_t *) { showBluetooth(); }, nullptr, 78, 62);
+  lv_obj_set_pos(bluetooth, 141, 54);
+  lv_obj_t *clock = makeButton(body, "Clock\nWIDGETS", [](lv_event_t *) { showClock(); }, nullptr, 78, 62);
+  lv_obj_set_pos(clock, 228, 54);
+  lv_obj_t *network = makeButton(body, "Network\nPAUSE", [](lv_event_t *) { showNetworkPause(); }, nullptr, 78, 62);
+  lv_obj_set_pos(network, 98, 128);
+  lv_obj_t *companion = makeButton(body, "Car\nCOMPANION", [](lv_event_t *) { showCompanion(); }, nullptr, 78, 62);
+  lv_obj_set_pos(companion, 185, 128);
 
   lv_obj_t *tiles[] = {wifi, bluetooth, clock, network, companion};
-  for (lv_obj_t *tile : tiles) {
-    lv_obj_set_style_bg_color(tile, lv_color_hex(0x101010), 0);
-    lv_obj_set_style_border_color(tile, lv_color_hex(0x3A3A3A), 0);
-    lv_obj_set_style_border_width(tile, 1, 0);
-    lv_obj_set_style_radius(tile, 10, 0);
+  const uint32_t colors[] = {0x173D78, 0x303E83, 0x3C465A, 0x59318A, 0x176B54};
+  for (uint8_t i = 0; i < 5; ++i) {
+    lv_obj_set_style_bg_color(tiles[i], lv_color_hex(colors[i]), 0);
+    lv_obj_set_style_bg_opa(tiles[i], LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(tiles[i], lv_color_hex(0x53647D), 0);
+    lv_obj_set_style_border_width(tiles[i], 1, 0);
+    lv_obj_set_style_radius(tiles[i], 11, 0);
+    animateTile(tiles[i], i * 45);
   }
 }
 
