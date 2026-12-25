@@ -33,7 +33,7 @@ static uint8_t clockFace = 0;
 static uint32_t stopwatchStart = 0;
 static bool stopwatchRunning = false;
 static uint32_t timerSeconds = 0;
-static uint32_t timerStart = 0;
+static uint32_t timerEpoch = 0;
 static bool timerRunning = false;
 static int mouseSensitivity = 3;
 static bool companionLandscape = true;
@@ -303,7 +303,7 @@ static void sendMouse(int8_t dx, int8_t dy, uint8_t buttons = 0) {
 }
 
 static void classicGapCallback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
-  if (event == ESP_BT_GAP_DISC_RES) {
+  if (event == ESP_BT_GAP_DISC_RES_EVT) {
     // Classic inquiry is enabled from the Bluetooth settings screen.
     char name[ESP_BT_GAP_MAX_BDNAME_LEN + 1] = {0};
     uint8_t len = 0;
@@ -378,7 +378,7 @@ static void showClock() {
     makeLabel(body, "   9     +     3", 14, WHITE);
     makeLabel(body, "      . 6 .", 14, DIM);
   } else {
-    lv_obj_t *l = makeLabel(body, String("> ").concat(timeBuf).c_str(), 20, GREEN); lv_obj_align(l, LV_ALIGN_CENTER, 0, -20);
+    lv_obj_t *l = makeLabel(body, (String("> ") + timeBuf).c_str(), 20, GREEN); lv_obj_align(l, LV_ALIGN_CENTER, 0, -20);
     makeLabel(body, "SYS.CLOCK // NTP SYNC", 12, GREEN);
   }
   lv_obj_t *d = makeLabel(body, dateBuf, 13, DIM); lv_obj_align(d, LV_ALIGN_CENTER, 0, 20);
