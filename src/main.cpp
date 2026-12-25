@@ -40,7 +40,7 @@ static int mouseSensitivity = 3;
 static bool companionLandscape = true;
 static bool wifiYield = false;
 static uint32_t timerDuration = 300;
-static uint16_t accentColor = 0x3478F6;
+static uint32_t accentColor = 0x3478F6;
 static uint32_t wallpaperColor = 0x101827;
 static bool animationsEnabled = true;
 static uint8_t backlightLevel = 220;
@@ -424,20 +424,20 @@ static void showSystemMonitor() {
   makeButton(body, "Back", [](lv_event_t *) { showControlCenter(); }, nullptr, 90, 30);
 }
 
-static void saveWallpaper(uint32_t color) {\n  wallpaperColor = color;\n  prefs.begin("diy-phone", false); prefs.putUInt("wallpaper", wallpaperColor); prefs.end();\n}\n\nstatic void saveAccent(uint16_t color) {
+static void saveWallpaper(uint32_t color) {\n  wallpaperColor = color;\n  prefs.begin("diy-phone", false); prefs.putUInt("wallpaper", wallpaperColor); prefs.end();\n}\n\nstatic void saveAccent(uint32_t color) {
   accentColor = color;
-  prefs.begin("diy-phone", false); prefs.putUShort("accent", accentColor); prefs.end();
+  prefs.begin("diy-phone", false); prefs.putUInt("accent", accentColor); prefs.end();
 }
 
 static void showSettings() {
   clearBody();
   makeLabel(body, "Personalization", 20);
   makeLabel(body, "Accent color", 13, DIM);
-  const uint16_t colors[] = {0x3478F6, 0x13A889, 0xA45CE6, 0xE58B35, 0xE45D78, 0xE8EAF0};
+  const uint32_t colors[] = {0x3478F6, 0x13A889, 0xA45CE6, 0xE58B35, 0xE45D78, 0xE8EAF0};
   const char *names[] = {"Blue", "Mint", "Violet", "Amber", "Rose", "White"};
   for (uint8_t i=0; i<6; ++i) {
     makeButton(body, names[i], [](lv_event_t *e) {
-      saveAccent((uint16_t)(uintptr_t)lv_event_get_user_data(e));
+      saveAccent((uint32_t)(uintptr_t)lv_event_get_user_data(e));
       showSettings();
     }, (void *)(uintptr_t)colors[i], 86, 30);
   }
@@ -737,7 +737,7 @@ void setup() {
   makeShell();
   showHome();
   ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
-  prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUShort("accent", 0x3478F6); use24Hour = prefs.getBool("24h", true); prefs.end();
+  prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); use24Hour = prefs.getBool("24h", true); prefs.end();
   ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
 }
