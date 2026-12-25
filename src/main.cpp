@@ -483,13 +483,31 @@ static void showCompanion() {
 
 static void showHome() {
   clearBody();
-  makeLabel(body, "DIY PHONE", 20);
-  makeLabel(body, "CYD • BLACK UI", 11, DIM);
-  makeButton(body, "Wi-Fi settings", [](lv_event_t *) { showWifi(); }, nullptr, 145, 36);
-  makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, 145, 36);
-  makeButton(body, "Clock & widgets", [](lv_event_t *) { showClock(); }, nullptr, 145, 36);
-  makeButton(body, "Network pause", [](lv_event_t *) { showNetworkPause(); }, nullptr, 145, 36);
-  makeButton(body, "Car companion", [](lv_event_t *) { showCompanion(); }, nullptr, 145, 36);
+
+  lv_obj_t *title = makeLabel(body, "DIY PHONE", 20);
+  lv_obj_set_pos(title, 8, 2);
+  lv_obj_t *subtitle = makeLabel(body, "CYD  /  BLACK UI", 11, DIM);
+  lv_obj_set_pos(subtitle, 10, 26);
+
+  // Explicit tile positions keep the launcher readable on the 320x240 panel.
+  lv_obj_t *wifi = makeButton(body, "Wi-Fi settings", [](lv_event_t *) { showWifi(); }, nullptr, 148, 42);
+  lv_obj_set_pos(wifi, 8, 52);
+  lv_obj_t *bluetooth = makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, 148, 42);
+  lv_obj_set_pos(bluetooth, 164, 52);
+  lv_obj_t *clock = makeButton(body, "Clock & widgets", [](lv_event_t *) { showClock(); }, nullptr, 148, 42);
+  lv_obj_set_pos(clock, 8, 102);
+  lv_obj_t *network = makeButton(body, "Network pause", [](lv_event_t *) { showNetworkPause(); }, nullptr, 148, 42);
+  lv_obj_set_pos(network, 164, 102);
+  lv_obj_t *companion = makeButton(body, "Car companion", [](lv_event_t *) { showCompanion(); }, nullptr, 304, 42);
+  lv_obj_set_pos(companion, 8, 152);
+
+  lv_obj_t *tiles[] = {wifi, bluetooth, clock, network, companion};
+  for (lv_obj_t *tile : tiles) {
+    lv_obj_set_style_bg_color(tile, lv_color_hex(0x101010), 0);
+    lv_obj_set_style_border_color(tile, lv_color_hex(0x3A3A3A), 0);
+    lv_obj_set_style_border_width(tile, 1, 0);
+    lv_obj_set_style_radius(tile, 10, 0);
+  }
 }
 
 static void appTick(lv_timer_t *) {
