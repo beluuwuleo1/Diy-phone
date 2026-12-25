@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050505">
+<title>DIY Phone • Web Flasher</title>
+<style>
+:root{color-scheme:dark;--bg:#000;--panel:#0b0b0b;--line:#242424;--muted:#858585;--white:#f5f5f5;--green:#b8ff62;--red:#ff6868}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#171717 0,#000 55%);color:var(--white);font:15px Inter,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
+main{width:min(760px,100%);margin:auto;padding:28px 18px 48px}.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:28px}.brand{font-weight:800;letter-spacing:.14em;font-size:13px}.pill{border:1px solid var(--line);border-radius:99px;padding:7px 11px;color:var(--muted);font-size:11px}
+h1{font-size:clamp(32px,8vw,54px);letter-spacing:-.055em;line-height:.98;margin:0 0 12px}.sub{color:var(--muted);line-height:1.6;margin:0 0 25px;max-width:560px}
+.card{background:linear-gradient(145deg,#0d0d0d,#050505);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 12px 50px #0008}
+.cardhead{display:flex;align-items:center;gap:10px;margin-bottom:15px}.num{width:25px;height:25px;border:1px solid #454545;border-radius:8px;display:grid;place-items:center;font-size:12px;color:var(--green)}h2{font-size:14px;margin:0;letter-spacing:.02em}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+button,select,.filelabel{font:inherit;border-radius:11px;border:1px solid #333;background:#151515;color:#fff;padding:12px 14px;min-height:44px}
+button{cursor:pointer;transition:.15s}button:hover:not(:disabled){border-color:#777;background:#202020}button:disabled{opacity:.35;cursor:not-allowed}.primary{background:var(--green);border-color:var(--green);color:#080808;font-weight:800}.primary:hover:not(:disabled){background:#d0ff9b;color:#000}.danger{border-color:#5a2929;color:#ff9b9b}
+select{width:100%;background:#101010}.small{font-size:12px;color:var(--muted);line-height:1.55}.status{padding:12px;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere}.status.ok{color:var(--green);border-color:#344b20}.status.err{color:var(--red);border-color:#542828}
+.progress{height:8px;background:#1b1b1b;border-radius:99px;overflow:hidden;margin:14px 0 8px}.bar{height:100%;width:0;background:var(--green);transition:width .2s}
+input[type=file]{display:none}.filelabel{display:block;text-align:center;cursor:pointer}.filelabel input{display:none}.log{background:#030303;border:1px solid var(--line);border-radius:10px;padding:12px;height:150px;overflow:auto;font:11px/1.55 ui-monospace,monospace;color:#aaa;white-space:pre-wrap}
+.footer{color:#666;text-align:center;font-size:11px;margin-top:26px}.check{display:flex;gap:9px;align-items:flex-start;color:#aaa;font-size:12px;line-height:1.5;margin:12px 0}.check input{accent-color:var(--green);margin-top:2px}
+a{color:var(--green)}.hidden{display:none!important}
+@media(min-width:600px){main{padding-top:42px}.card{padding:22px}}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><div class="brand">DIY PHONE <span style="color:#777">/ TOOLS</span></div><div class="pill">ESP32 WEB FLASHER</div></div>
+ <h1>Flash your<br>CYD. <span style="color:var(--green)">Simply.</span></h1>
+ <p class="sub">Install DIY Phone firmware directly from your browser. Connect your ESP32-2432S028R over USB, select the matching display build, and flash.</p>
+
+ <section class="card">
+  <div class="cardhead"><span class="num">01</span><h2>FIRMWARE TARGET</h2></div>
+  <label class="small" for="target">Display controller / build</label>
+  <select id="target"><option value="ili9341">CYD • ILI9341 (standard)</option><option value="st7789">CYD • ST7789 (verify your revision)</option></select>
+  <p class="small" id="firmwareState">Checking for published firmware…</p>
+ </section>
+
+ <section class="card">
+  <div class="cardhead"><span class="num">02</span><h2>CONNECT DEVICE</h2></div>
+  <div class="row"><button class="primary" id="connect">Connect ESP32</button><button id="disconnect" class="danger" disabled>Disconnect</button></div>
+  <div class="status" id="deviceStatus" style="margin-top:12px">No device connected.</div>
+  <p class="small">Use a USB data cable. If connection fails, hold the board's BOOT button while the browser connects, then release it when the connection starts. Some CYD revisions enter download mode automatically.</p>
+ </section>
+
+ <section class="card">
+  <div class="cardhead"><span class="num">03</span><h2>FLASH FIRMWARE</h2></div>
+  <label class="check"><input type="checkbox" id="confirm"> I understand that flashing replaces firmware currently installed on this ESP32. Wi-Fi settings stored in NVS may be affected if flash regions are erased.</label>
+  <button class="primary" id="flash" style="width:100%" disabled>Flash DIY Phone</button>
+  <div class="progress"><div class="bar" id="bar"></div></div>
+  <div class="small" id="progressText">Waiting for device and firmware.</div>
+  <div class="status" id="flashStatus" style="margin-top:12px">Ready when you are.</div>
+ </section>
+
+ <section class="card">
+  <div class="cardhead"><span class="num">04</span><h2>FLASH LOG</h2></div>
+  <div class="log" id="log">DIY Phone Web Flasher
+Waiting for action…</div>
+ </section>
+
+ <section class="card">
+  <div class="cardhead"><span class="num">i</span><h2>IMPORTANT NOTES</h2></div>
+  <p class="small">• This tool uses Web Serial and works best in desktop Chrome or Edge. Browser and Android device support varies; if the Connect button is unavailable, use a supported desktop browser.<br>• GitHub Pages must be opened over HTTPS. USB data cable required; charge-only cables won't work.<br>• Select the display build matching your exact CYD controller. A wrong display build may produce a blank or incorrect screen.<br>• Never unplug the board during flashing. Keep the device connected until the tool reports completion.<br>• Firmware is built from this repository's source by GitHub Actions. If no firmware has been published yet, wait for the first successful Pages deployment.</p>
+  <p class="small"><a href="https://github.com/beluuwuleo1/Diy-phone">Source code on GitHub ↗</a></p>
+ </section>
+ <div class="footer">DIY PHONE • OPEN-SOURCE ESP32 PROJECT</div>
+</main>
+<script type="module">
+import { ESPLoader, Transport } from "https://esm.sh/esptool-js?bundle";
+
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+let port = null, transport = null, loader = null, connected = false, firmware = null;
+const manifestUrl = new URL("./firmware/manifest.json", location.href);
+
+function log(message) {
+  const line = "[" + new Date().toLocaleTimeString() + "] " + String(message);
+  logEl.textContent += "\n" + line;
+  logEl.scrollTop = logEl.scrollHeight;
+}
+function status(id, message, kind="") {
+  const el = $(id); el.textContent = message; el.className = "status " + kind;
+}
+function setProgress(value, text) {
+  $("bar").style.width = Math.max(0, Math.min(100, value)) + "%";
+  $("progressText").textContent = text;
+}
+function updateButtons() {
+  $("connect").disabled = connected || !("serial" in navigator);
+  $("disconnect").disabled = !connected;
+  $("flash").disabled = !connected || !firmware || !$("confirm").checked;
+}
+async function loadFirmware() {
+  try {
+    const response = await fetch(manifestUrl, {cache:"no-store"});
+    if (!response.ok) throw new Error("Firmware manifest not published yet (" + response.status + ")");
+    const manifest = await response.json();
+    firmware = manifest;
+    $("firmwareState").textContent = "Firmware available • " + (manifest.version || "latest") + " • " + (manifest.build || "PlatformIO");
+    log("Firmware manifest loaded.");
+  } catch (e) {
+    firmware = null;
+    $("firmwareState").textContent = e.message + ". You can still use a local multi-file package in a future release.";
+    log(e.message);
+  }
+  updateButtons();
+}
+function selectedImages() {
+  const key = $("target").value;
+  const item = firmware && firmware.targets && firmware.targets[key];
+  if (!item || !Array.isArray(item.files)) throw new Error("No firmware images for this display target.");
+  return item.files;
+}
+async function connectDevice() {
+  if (!navigator.serial) {
+    status("deviceStatus", "Web Serial is not available in this browser. Try desktop Chrome or Edge over HTTPS.", "err");
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    transport = new Transport(port, true);
+    loader = new ESPLoader({
+      transport,
+      baudrate: 115200,
+      debugLogging: false,
+      serialOptions: { bufferSize: 65536 },
+      terminal: {
+        clean() {},
+        writeLine(data) { log(data); },
+        write(data) { log(data); }
+      }
+    });
+    status("deviceStatus", "Connecting to ESP32 bootloader…");
+    log("Opening serial connection.");
+    const chip = await loader.main();
+    connected = true;
+    status("deviceStatus", "Connected • " + chip, "ok");
+    $("connect").textContent = "Connected";
+    log("Detected chip: " + chip);
+  } catch (e) {
+    log("Connection error: " + e.message);
+    status("deviceStatus", e.message || "Could not connect. Try holding BOOT while connecting.", "err");
+    try { if (transport) await transport.disconnect(); } catch {}
+    port = transport = loader = null; connected = false;
+  }
+  updateButtons();
+}
+async function disconnectDevice() {
+  try { if (transport) await transport.disconnect(); } catch(e) { log("Disconnect: " + e.message); }
+  port = transport = loader = null; connected = false;
+  $("connect").textContent = "Connect ESP32";
+  status("deviceStatus", "Disconnected.");
+  log("Serial connection closed.");
+  updateButtons();
+}
+async function flashDevice() {
+  if (!connected || !loader || !firmware) return;
+  $("flash").disabled = true;
+  $("connect").disabled = true;
+  status("flashStatus", "Preparing firmware images…");
+  setProgress(0, "Downloading firmware images…");
+  try {
+    const files = selectedImages();
+    const fileArray = [];
+    for (const file of files) {
+      const url = new URL("./firmware/" + file.path, location.href);
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Could not download " + file.path + " (" + res.status + ")");
+      const data = new Uint8Array(await res.arrayBuffer());
+      if (!data.length) throw new Error("Empty firmware file: " + file.path);
+      fileArray.push({data, address: Number(file.address)});
+      log("Loaded " + file.path + " • " + data.length.toLocaleString() + " bytes @ 0x" + Number(file.address).toString(16));
+    }
+    status("flashStatus", "Flashing in progress. Do not unplug the ESP32.");
+    const options = {
+      fileArray,
+      flashMode: "dio",
+      flashFreq: "40m",
+      flashSize: "4MB",
+      eraseAll: false,
+      compress: true,
+      reportProgress: (index, written, total) => {
+        const percent = total ? (written / total) * 100 : 0;
+        setProgress(percent, "Writing image " + (index + 1) + "/" + fileArray.length + " • " + percent.toFixed(1) + "%");
+      }
+    };
+    await loader.writeFlash(options);
+    setProgress(100, "Flash complete • verifying and restarting…");
+    await loader.after("hard_reset");
+    status("flashStatus", "Firmware flashed successfully. Your CYD is restarting.", "ok");
+    log("Flash completed and device reset.");
+  } catch (e) {
+    status("flashStatus", "Flash failed: " + e.message, "err");
+    log("Flash error: " + e.message);
+  } finally {
+    $("connect").disabled = connected;
+    updateButtons();
+  }
+}
+$("connect").addEventListener("click", connectDevice);
+$("disconnect").addEventListener("click", disconnectDevice);
+$("flash").addEventListener("click", flashDevice);
+$("confirm").addEventListener("change", updateButtons);
+$("target").addEventListener("change", () => { log("Selected target: " + $("target").value); });
+if (!("serial" in navigator)) {
+  status("deviceStatus", "Web Serial unavailable in this browser. Use desktop Chrome or Edge over HTTPS.", "err");
+}
+loadFirmware();
+</script>
+</body>
+</html>
