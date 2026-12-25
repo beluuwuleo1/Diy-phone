@@ -96,7 +96,7 @@ static void readTouch(lv_indev_drv_t *, lv_indev_data_t *data) {
   data->point.y = constrain(map(p.y, 250, 3850, 0, SCREEN_H - 1), 0, SCREEN_H - 1);
 }
 
-static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uint16_t color = WHITE) {
+static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uint32_t color = WHITE) {
   lv_obj_t *l = lv_label_create(parent);
   lv_label_set_text(l, txt);
   lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
