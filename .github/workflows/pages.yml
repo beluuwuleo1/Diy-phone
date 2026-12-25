@@ -1,0 +1,100 @@
+name: Build firmware and deploy web flasher
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+
+      - name: Build ILI9341 firmware
+        run: pio run -e cyd_ili9341
+
+      - name: Build ST7789 firmware
+        run: pio run -e cyd_st7789
+
+      - name: Assemble Pages site and firmware images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p site/firmware/ili9341 site/firmware/st7789
+          cp index.html site/index.html
+          touch site/.nojekyll
+
+          BOOT_APP0="$(find "$HOME/.platformio/packages" -name boot_app0.bin -type f | head -n 1)"
+          test -n "$BOOT_APP0"
+          test -s "$BOOT_APP0"
+
+          for target in ili9341 st7789; do
+            ENV="cyd_${target}"
+            OUT="site/firmware/${target}"
+            BUILD=".pio/build/${ENV}"
+            test -s "${BUILD}/bootloader.bin"
+            test -s "${BUILD}/partitions.bin"
+            test -s "${BUILD}/firmware.bin"
+            cp "${BUILD}/bootloader.bin" "${OUT}/bootloader.bin"
+            cp "${BUILD}/partitions.bin" "${OUT}/partitions.bin"
+            cp "${BUILD}/firmware.bin" "${OUT}/firmware.bin"
+            cp "$BOOT_APP0" "${OUT}/boot_app0.bin"
+          done
+
+          cat > site/firmware/manifest.json <<'JSON'
+          {
+            "version": "main",
+            "build": "PlatformIO / ESP32 Arduino",
+            "targets": {
+              "ili9341": {
+                "label": "CYD ILI9341",
+                "files": [
+                  {"path":"ili9341/bootloader.bin","address":"0x1000"},
+                  {"path":"ili9341/partitions.bin","address":"0x8000"},
+                  {"path":"ili9341/boot_app0.bin","address":"0xe000"},
+                  {"path":"ili9341/firmware.bin","address":"0x10000"}
+                ]
+              },
+              "st7789": {
+                "label": "CYD ST7789",
+                "files": [
+                  {"path":"st7789/bootloader.bin","address":"0x1000"},
+                  {"path":"st7789/partitions.bin","address":"0x8000"},
+                  {"path":"st7789/boot_app0.bin","address":"0xe000"},
+                  {"path":"st7789/firmware.bin","address":"0x10000"}
+                ]
+              }
+            }
+          }
+          JSON
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
