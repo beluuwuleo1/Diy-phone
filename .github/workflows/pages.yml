@@ -37,6 +37,7 @@ jobs:
           set -euo pipefail
           mkdir -p site/firmware/ili9341 site/firmware/st7789
           cp index.html site/index.html
+          cp preview.html site/preview.html
           touch site/.nojekyll
 
           BOOT_APP0="$(find "$HOME/.platformio/packages" -name boot_app0.bin -type f | head -n 1)"
