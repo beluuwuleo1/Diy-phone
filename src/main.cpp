@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <HTTPClient.h>
+#include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <time.h>
 #include <TFT_eSPI.h>
@@ -38,6 +39,11 @@ static bool timerRunning = false;
 static int mouseSensitivity = 3;
 static bool companionLandscape = true;
 static bool wifiYield = false;
+static uint32_t timerDuration = 300;
+static uint16_t accentColor = 0x3478F6;
+static uint8_t backlightLevel = 220;
+static bool use24Hour = true;
+static bool monitorVisible = false;
 
 static const uint16_t BLACK = 0x0000;
 static const uint16_t WHITE = 0xFFFF;
@@ -63,6 +69,10 @@ static void showBluetooth();
 static void showClock();
 static void showNetworkPause();
 static void showCompanion();
+static void showControlCenter();
+static void showSystemMonitor();
+static void showSettings();
+static void showWeather();
 static void setStatus();
 static void setBlackStyle(lv_obj_t *obj);
 
@@ -95,7 +105,7 @@ static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uin
 static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *user = nullptr, int width = 135, int height = 38) {
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_size(b, width, height);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x202B3D), LV_STATE_DEFAULT);
+  lv_obj_set_style_bg_color(b, lv_color_hex(accentColor == 0 ? 0x202B3D : accentColor), LV_STATE_DEFAULT);
   lv_obj_set_style_bg_color(b, lv_color_hex(0x30435F), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
   lv_obj_set_style_border_color(b, lv_color_hex(0x34435A), 0);
@@ -158,6 +168,12 @@ static void makeShell() {
   lv_obj_align(statusWifi, LV_ALIGN_CENTER, -5, 0);
   statusBt = makeLabel(bar, "BT OFF", 12, DIM);
   lv_obj_align(statusBt, LV_ALIGN_RIGHT_MID, -42, 0);
+  lv_obj_t *quick = lv_btn_create(bar);
+  lv_obj_set_size(quick, 28, 22);
+  lv_obj_align(quick, LV_ALIGN_RIGHT_MID, -34, 0);
+  lv_obj_set_style_bg_color(quick, lv_color_hex(0x202B3D), 0);
+  lv_obj_add_event_cb(quick, [](lv_event_t *) { showControlCenter(); }, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *ql = lv_label_create(quick); lv_label_set_text(ql, LV_SYMBOL_SETTINGS); lv_obj_center(ql);
   lv_obj_t *home = lv_btn_create(bar);
   lv_obj_set_size(home, 32, 22);
   lv_obj_align(home, LV_ALIGN_RIGHT_MID, 0, 0);
@@ -359,6 +375,133 @@ static void showBluetooth() {
   makeLabel(body, "Classic inquiry reports names to USB serial. BLE HID is the remote peripheral.", 11, DIM);
 }
 
+static void showControlCenter() {
+  clearBody();
+  makeLabel(body, "Quick controls", 20);
+  String wifiText = WiFi.isConnected() ? "Wi-Fi: connected" : "Wi-Fi: disconnected";
+  makeLabel(body, wifiText.c_str(), 13, WiFi.isConnected() ? GREEN : DIM);
+  makeButton(body, WiFi.isConnected() ? "Disconnect Wi-Fi" : "Open Wi-Fi", [](lv_event_t *) {
+    if (WiFi.isConnected()) WiFi.disconnect();
+    else showWifi();
+    setStatus();
+  }, nullptr, 130, 32);
+  makeButton(body, btEnabled ? "Bluetooth: ON" : "Bluetooth: OFF", [](lv_event_t *) { btToggleEvent(nullptr); showControlCenter(); }, nullptr, 130, 32);
+  makeLabel(body, "Screen brightness", 13, DIM);
+  lv_obj_t *slider = lv_slider_create(body);
+  lv_obj_set_width(slider, SCREEN_W - 36);
+  lv_slider_set_range(slider, 20, 255);
+  lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
+  lv_obj_add_event_cb(slider, [](lv_event_t *e) {
+    backlightLevel = lv_slider_get_value((lv_obj_t *)lv_event_get_target(e));
+    ledcWrite(7, backlightLevel);
+    prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
+  }, LV_EVENT_VALUE_CHANGED, nullptr);
+  makeButton(body, "System monitor", [](lv_event_t *) { showSystemMonitor(); }, nullptr, 140, 32);
+  makeButton(body, "Weather", [](lv_event_t *) { showWeather(); }, nullptr, 100, 32);
+  makeButton(body, "Personalization", [](lv_event_t *) { showSettings(); }, nullptr, 150, 32);
+  makeButton(body, "Home", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
+}
+
+static void showSystemMonitor() {
+  clearBody();
+  makeLabel(body, "System monitor", 20);
+  char line[80];
+  snprintf(line, sizeof(line), "Free heap: %u KB", ESP.getFreeHeap() / 1024);
+  makeLabel(body, line, 14, GREEN);
+  snprintf(line, sizeof(line), "Minimum heap: %u KB", ESP.getMinFreeHeap() / 1024);
+  makeLabel(body, line, 13, DIM);
+  snprintf(line, sizeof(line), "Chip cores: %u   CPU: %u MHz", ESP.getChipCores(), ESP.getCpuFreqMHz());
+  makeLabel(body, line, 12, DIM);
+  uint32_t seconds = millis() / 1000;
+  snprintf(line, sizeof(line), "Uptime: %02lu:%02lu:%02lu", (unsigned long)(seconds/3600), (unsigned long)((seconds/60)%60), (unsigned long)(seconds%60));
+  makeLabel(body, line, 13);
+  snprintf(line, sizeof(line), "Wi-Fi RSSI: %d dBm", WiFi.isConnected() ? WiFi.RSSI() : 0);
+  makeLabel(body, WiFi.isConnected() ? line : "Wi-Fi: offline", 13, DIM);
+  makeLabel(body, String("Flash: " + String(ESP.getFlashChipSize()/1024/1024) + " MB").c_str(), 13, DIM);
+  makeButton(body, "Refresh", [](lv_event_t *) { showSystemMonitor(); }, nullptr, 100, 30);
+  makeButton(body, "Back", [](lv_event_t *) { showControlCenter(); }, nullptr, 90, 30);
+}
+
+static void saveAccent(uint16_t color) {
+  accentColor = color;
+  prefs.begin("diy-phone", false); prefs.putUShort("accent", accentColor); prefs.end();
+}
+
+static void showSettings() {
+  clearBody();
+  makeLabel(body, "Personalization", 20);
+  makeLabel(body, "Accent color", 13, DIM);
+  const uint16_t colors[] = {0x3478F6, 0x13A889, 0xA45CE6, 0xE58B35, 0xE45D78, 0xE8EAF0};
+  const char *names[] = {"Blue", "Mint", "Violet", "Amber", "Rose", "White"};
+  for (uint8_t i=0; i<6; ++i) {
+    makeButton(body, names[i], [](lv_event_t *e) {
+      saveAccent((uint16_t)(uintptr_t)lv_event_get_user_data(e));
+      showSettings();
+    }, (void *)(uintptr_t)colors[i], 86, 30);
+  }
+  makeLabel(body, "Brightness", 13, DIM);
+  lv_obj_t *slider = lv_slider_create(body);
+  lv_obj_set_width(slider, SCREEN_W - 36);
+  lv_slider_set_range(slider, 20, 255);
+  lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
+  lv_obj_add_event_cb(slider, [](lv_event_t *e) {
+    backlightLevel = lv_slider_get_value((lv_obj_t *)lv_event_get_target(e));
+    ledcWrite(7, backlightLevel);
+    prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
+  }, LV_EVENT_VALUE_CHANGED, nullptr);
+  makeButton(body, use24Hour ? "Time format: 24-hour" : "Time format: 12-hour", [](lv_event_t *) {
+    use24Hour = !use24Hour;
+    prefs.begin("diy-phone", false); prefs.putBool("24h", use24Hour); prefs.end();
+    showSettings();
+  }, nullptr, 180, 32);
+  makeButton(body, "Back to home", [](lv_event_t *) { showHome(); }, nullptr, 120, 30);
+}
+
+static void showWeather() {
+  clearBody();
+  makeLabel(body, "Weather", 20);
+  if (!WiFi.isConnected()) {
+    makeLabel(body, "Connect to Wi-Fi to load weather.", 13, DIM);
+    makeButton(body, "Open Wi-Fi", [](lv_event_t *) { showWifi(); }, nullptr, 110, 32);
+    makeButton(body, "Back", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
+    return;
+  }
+  makeLabel(body, "Loading current conditions...", 13, DIM);
+  lv_timer_handler();
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(5000);
+  const char *url = "https://api.open-meteo.com/v1/forecast?latitude=13.7563&longitude=100.5018&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=Asia%2FBangkok";
+  if (http.begin(client, url)) {
+    int code = http.GET();
+    String payload = code == HTTP_CODE_OK ? http.getString() : "";
+    http.end();
+    if (payload.length()) {
+      int p = payload.indexOf("\"current\":");
+      String current = p >= 0 ? payload.substring(p) : payload;
+      auto readNum = [&](const char *key) -> String {
+        String k = String("\"") + key + "\":";
+        int i = current.indexOf(k); if (i < 0) return "--";
+        i += k.length(); int e = i;
+        while (e < (int)current.length() && (isDigit(current[e]) || current[e]=='-' || current[e]=='.')) ++e;
+        return current.substring(i,e);
+      };
+      String temp = readNum("temperature_2m");
+      String humidity = readNum("relative_humidity_2m");
+      String wind = readNum("wind_speed_10m");
+      String codeText = readNum("weather_code");
+      makeLabel(body, (temp + " C").c_str(), 28, WHITE);
+      makeLabel(body, (String("Humidity: ") + humidity + "%").c_str(), 14, DIM);
+      makeLabel(body, (String("Wind: ") + wind + " km/h").c_str(), 14, DIM);
+      makeLabel(body, (String("Weather code: ") + codeText).c_str(), 12, DIM);
+      makeLabel(body, "Location: Bangkok (default)", 11, DIM);
+    } else makeLabel(body, "Weather request failed. Try again.", 13, RED);
+  } else makeLabel(body, "Could not start weather request.", 13, RED);
+  makeButton(body, "Refresh", [](lv_event_t *) { showWeather(); }, nullptr, 100, 30);
+  makeButton(body, "Back", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
+}
+
 static void nextClockEvent(lv_event_t *) {
   clockFace = (clockFace + 1) % 3;
   prefs.begin("diy-phone", false); prefs.putUChar("face", clockFace); prefs.end();
@@ -389,7 +532,9 @@ static void showClock() {
   lv_obj_t *d = makeLabel(body, dateBuf, 13, DIM); lv_obj_align(d, LV_ALIGN_CENTER, 0, 20);
   String net = WiFi.isConnected() ? "Wi-Fi " + WiFi.localIP().toString() : "Wi-Fi offline";
   lv_obj_t *n = makeLabel(body, net.c_str(), 11, DIM); lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, -5);
-  makeButton(body, "Change face", nextClockEvent, nullptr, 110, 30);
+  makeButton(body, "Change face", nextClockEvent, nullptr, 90, 28);
+  makeButton(body, "Timer +5 min", [](lv_event_t *) { timerDuration += 300; timerEpoch = millis()/1000; timerRunning = true; showClock(); }, nullptr, 100, 28);
+  makeButton(body, "Stop timer", [](lv_event_t *) { timerRunning = false; showClock(); }, nullptr, 90, 28);
   makeButton(body, stopwatchRunning ? "Stopwatch: running" : "Start stopwatch", [](lv_event_t *) {
     if (!stopwatchRunning) { stopwatchStart = millis(); stopwatchRunning = true; }
     else stopwatchRunning = false;
@@ -501,6 +646,12 @@ static void animateTile(lv_obj_t *tile, uint32_t delayMs) {
   lv_anim_start(&a);
 }
 
+static void showFeatureDock() {
+  makeButton(body, "Quick controls", [](lv_event_t *) { showControlCenter(); }, nullptr, 110, 28);
+  makeButton(body, "Settings", [](lv_event_t *) { showSettings(); }, nullptr, 90, 28);
+  makeButton(body, "Weather", [](lv_event_t *) { showWeather(); }, nullptr, 90, 28);
+}
+
 static void showHome() {
   clearBody();
 
@@ -581,6 +732,9 @@ void setup() {
   setenv("TZ", "ICT-7", 1); tzset();
   makeShell();
   showHome();
+  ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
+  prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUShort("accent", 0x3478F6); use24Hour = prefs.getBool("24h", true); prefs.end();
+  ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
 }
 
