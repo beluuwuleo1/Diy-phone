@@ -47,6 +47,9 @@ static bool animationsEnabled = true;
 static uint8_t backlightLevel = 220;
 static bool use24Hour = true;
 static bool monitorVisible = false;
+static String weatherLocation = "Bangkok";
+static double weatherLatitude = 13.7563;
+static double weatherLongitude = 100.5018;
 
 static const uint16_t BLACK = 0x0000;
 static const uint16_t WHITE = 0xFFFF;
@@ -479,9 +482,100 @@ static void showSettings() {
   makeButton(body, "Back to home", [](lv_event_t *) { showHome(); }, nullptr, 120, 30);
 }
 
+static String weatherEncode(String value) {
+  value.trim();
+  value.replace(" ", "%20");
+  value.replace(",", "%2C");
+  return value;
+}
+
+static void weatherSearchEvent(lv_event_t *e) {
+  lv_obj_t *ta = (lv_obj_t *)lv_event_get_user_data(e);
+  String city = lv_textarea_get_text(ta);
+  city.trim();
+  if (!city.length()) return;
+  clearBody();
+  makeLabel(body, "Searching location...", 18);
+  lv_timer_handler();
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  String url = "https://geocoding-api.open-meteo.com/v1/search?name=" + weatherEncode(city) + "&count=1&language=en&format=json";
+  if (!http.begin(client, url)) {
+    makeLabel(body, "Could not start location search.", 12, RED);
+    makeButton(body, "Back", [](lv_event_t *) { showWeather(); }, nullptr, 90, 30);
+    return;
+  }
+  int code = http.GET();
+  String payload = code == HTTP_CODE_OK ? http.getString() : "";
+  http.end();
+
+  int results = payload.indexOf("\"results\"");
+  int first = payload.indexOf('{', results);
+  int last = payload.indexOf('}', first);
+  if (payload.length() && results >= 0 && first >= 0 && last > first) {
+    String item = payload.substring(first, last + 1);
+    auto readValue = [&](const char *key) -> String {
+      String marker = String("\"") + key + "\":";
+      int p = item.indexOf(marker);
+      if (p < 0) return "";
+      p += marker.length();
+      while (p < (int)item.length() && item[p] == ' ') ++p;
+      if (item[p] == '"') {
+        int q = item.indexOf('"', p + 1);
+        return q > p ? item.substring(p + 1, q) : "";
+      }
+      int q = p;
+      while (q < (int)item.length() && (isDigit(item[q]) || item[q] == '-' || item[q] == '.')) ++q;
+      return item.substring(p, q);
+    };
+    String lat = readValue("latitude");
+    String lon = readValue("longitude");
+    String name = readValue("name");
+    String country = readValue("country");
+    if (lat.length() && lon.length() && name.length()) {
+      weatherLatitude = lat.toDouble();
+      weatherLongitude = lon.toDouble();
+      weatherLocation = name + (country.length() ? ", " + country : "");
+      prefs.begin("diy-phone", false);
+      prefs.putString("weatherCity", weatherLocation);
+      prefs.putDouble("weatherLat", weatherLatitude);
+      prefs.putDouble("weatherLon", weatherLongitude);
+      prefs.end();
+      showWeather();
+      return;
+    }
+  }
+  makeLabel(body, "Location not found. Check spelling and try again.", 12, RED);
+  makeButton(body, "Try again", [](lv_event_t *) { showWeather(); }, nullptr, 110, 30);
+  makeButton(body, "Home", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
+}
+
+static void showWeatherLocationEditor() {
+  clearBody();
+  makeLabel(body, "Change weather location", 18);
+  makeLabel(body, "Enter a city or town name", 12, DIM);
+  lv_obj_t *ta = lv_textarea_create(body);
+  lv_obj_set_width(ta, SCREEN_W - 20);
+  lv_obj_set_height(ta, 38);
+  lv_textarea_set_one_line(ta, true);
+  lv_textarea_set_placeholder_text(ta, "e.g. Chiang Mai");
+  lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 38);
+  keyboard = lv_keyboard_create(body);
+  lv_obj_set_size(keyboard, SCREEN_W - 12, 112);
+  lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, -4);
+  lv_keyboard_set_textarea(keyboard, ta);
+  makeButton(body, "Search & save", weatherSearchEvent, ta, 128, 30);
+  makeButton(body, "Cancel", [](lv_event_t *) { showWeather(); }, nullptr, 82, 30);
+}
+
 static void showWeather() {
   clearBody();
   makeLabel(body, "Weather", 20);
+  makeLabel(body, weatherLocation.c_str(), 13, DIM);
+  makeButton(body, "Change location", [](lv_event_t *) { showWeatherLocationEditor(); }, nullptr, 145, 30);
   if (!WiFi.isConnected()) {
     makeLabel(body, "Connect to Wi-Fi to load weather.", 13, DIM);
     makeButton(body, "Open Wi-Fi", [](lv_event_t *) { showWifi(); }, nullptr, 110, 32);
@@ -493,8 +587,10 @@ static void showWeather() {
   WiFiClientSecure client;
   client.setInsecure();
   HTTPClient http;
-  http.setTimeout(5000);
-  const char *url = "https://api.open-meteo.com/v1/forecast?latitude=13.7563&longitude=100.5018&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=Asia%2FBangkok";
+  http.setTimeout(8000);
+  String url = "https://api.open-meteo.com/v1/forecast?latitude=" + String(weatherLatitude, 4) +
+    "&longitude=" + String(weatherLongitude, 4) +
+    "&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&timezone=auto";
   if (http.begin(client, url)) {
     int code = http.GET();
     String payload = code == HTTP_CODE_OK ? http.getString() : "";
@@ -517,13 +613,11 @@ static void showWeather() {
       makeLabel(body, (String("Humidity: ") + humidity + "%").c_str(), 14, DIM);
       makeLabel(body, (String("Wind: ") + wind + " km/h").c_str(), 14, DIM);
       makeLabel(body, (String("Weather code: ") + codeText).c_str(), 12, DIM);
-      makeLabel(body, "Location: Bangkok (default)", 11, DIM);
     } else makeLabel(body, "Weather request failed. Try again.", 13, RED);
   } else makeLabel(body, "Could not start weather request.", 13, RED);
   makeButton(body, "Refresh", [](lv_event_t *) { showWeather(); }, nullptr, 100, 30);
   makeButton(body, "Back", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
 }
-
 static void nextClockEvent(lv_event_t *) {
   clockFace = (clockFace + 1) % 3;
   prefs.begin("diy-phone", false); prefs.putUChar("face", clockFace); prefs.end();
@@ -764,7 +858,7 @@ void setup() {
   disp.hor_res = SCREEN_W; disp.ver_res = SCREEN_H; disp.flush_cb = flushDisplay; disp.draw_buf = &drawBuf;
   lv_disp_drv_register(&disp);
   static lv_indev_drv_t indev; lv_indev_drv_init(&indev); indev.type = LV_INDEV_TYPE_POINTER; indev.read_cb = readTouch; lv_indev_drv_register(&indev);
-  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); prefs.end();
+  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018); prefs.end();
   WiFi.mode(WIFI_STA);
   connectSavedWifi();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
