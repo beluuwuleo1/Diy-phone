@@ -530,10 +530,12 @@ static void showClock() {
     makeLabel(body, "SYS.CLOCK // NTP SYNC", 12, GREEN);
   }
   lv_obj_t *d = makeLabel(body, dateBuf, 13, DIM); lv_obj_align(d, LV_ALIGN_CENTER, 0, 20);
+  if (stopwatchRunning) { char sw[32]; snprintf(sw, sizeof(sw), "Stopwatch: %lu sec", (unsigned long)((millis()-stopwatchStart)/1000)); makeLabel(body, sw, 12, GREEN); }
+  if (timerRunning) { uint32_t elapsed = millis()/1000 - timerEpoch; uint32_t left = elapsed >= timerDuration ? 0 : timerDuration-elapsed; char tm[32]; snprintf(tm, sizeof(tm), "Timer: %02lu:%02lu", (unsigned long)(left/60), (unsigned long)(left%60)); makeLabel(body, tm, 12, left ? GREEN : RED); if (!left) timerRunning = false; }
   String net = WiFi.isConnected() ? "Wi-Fi " + WiFi.localIP().toString() : "Wi-Fi offline";
   lv_obj_t *n = makeLabel(body, net.c_str(), 11, DIM); lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, -5);
   makeButton(body, "Change face", nextClockEvent, nullptr, 90, 28);
-  makeButton(body, "Timer +5 min", [](lv_event_t *) { timerDuration += 300; timerEpoch = millis()/1000; timerRunning = true; showClock(); }, nullptr, 100, 28);
+  makeButton(body, "Start 5-min timer", [](lv_event_t *) { timerDuration = 300; timerEpoch = millis()/1000; timerRunning = true; showClock(); }, nullptr, 112, 28);
   makeButton(body, "Stop timer", [](lv_event_t *) { timerRunning = false; showClock(); }, nullptr, 90, 28);
   makeButton(body, stopwatchRunning ? "Stopwatch: running" : "Start stopwatch", [](lv_event_t *) {
     if (!stopwatchRunning) { stopwatchStart = millis(); stopwatchRunning = true; }
