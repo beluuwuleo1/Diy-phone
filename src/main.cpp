@@ -1,0 +1,524 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <time.h>
+#include <TFT_eSPI.h>
+#include <XPT2046_Touchscreen.h>
+#include <lvgl.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLEHIDDevice.h>
+#include <BLEUtils.h>
+#include <esp_gap_bt_api.h>
+#include "board_config.h"
+
+static TFT_eSPI tft;
+static SPIClass touchBus(VSPI);
+static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
+static Preferences prefs;
+static lv_disp_draw_buf_t drawBuf;
+static lv_color_t drawPixels[SCREEN_W * 18];
+static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;
+static lv_obj_t *keyboard = nullptr;
+static String selectedSsid;
+static bool btEnabled = false;
+static bool bleConnected = false;
+static BLEHIDDevice *hid = nullptr;
+static BLECharacteristic *keyReport = nullptr;
+static BLECharacteristic *mouseReport = nullptr;
+static BLECharacteristic *consumerReport = nullptr;
+static uint8_t clockFace = 0;
+static uint32_t stopwatchStart = 0;
+static bool stopwatchRunning = false;
+static uint32_t timerSeconds = 0;
+static uint32_t timerStart = 0;
+static bool timerRunning = false;
+static int mouseSensitivity = 3;
+static bool companionLandscape = true;
+static bool wifiYield = false;
+
+static const uint16_t BLACK = 0x0000;
+static const uint16_t WHITE = 0xFFFF;
+static const uint16_t DIM = 0x7BEF;
+static const uint16_t GREEN = 0x07E0;
+static const uint16_t BLUE = 0x051F;
+static const uint16_t RED = 0xF800;
+
+struct LabDevice { const char *name; const char *ip; const char *mac; bool blocked; };
+// Replace these examples with devices you own and an HTTP endpoint on your router.
+static LabDevice labDevices[] = {
+  {"Lab device 1", "192.168.1.50", "AA:BB:CC:DD:EE:01", false},
+  {"Lab device 2", "192.168.1.51", "AA:BB:CC:DD:EE:02", false}
+};
+// Router endpoint contract: POST to URL with {ip}, {mac}, and {action} placeholders.
+// Configure ROUTER_CONTROL_URL and optional bearer token for your own router API.
+static const char *ROUTER_CONTROL_URL = "";
+static const char *ROUTER_BEARER_TOKEN = "";
+
+static void showHome();
+static void showWifi();
+static void showBluetooth();
+static void showClock();
+static void showNetworkPause();
+static void showCompanion();
+static void setStatus();
+static void setBlackStyle(lv_obj_t *obj);
+
+static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
+  uint32_t w = area->x2 - area->x1 + 1;
+  uint32_t h = area->y2 - area->y1 + 1;
+  tft.startWrite();
+  tft.setAddrWindow(area->x1, area->y1, w, h);
+  tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
+  tft.endWrite();
+  lv_disp_flush_ready(disp);
+}
+
+static void readTouch(lv_indev_drv_t *, lv_indev_data_t *data) {
+  if (!touch.touched()) { data->state = LV_INDEV_STATE_REL; return; }
+  TS_Point p = touch.getPoint();
+  data->state = LV_INDEV_STATE_PR;
+  data->point.x = constrain(map(p.x, 250, 3850, 0, SCREEN_W - 1), 0, SCREEN_W - 1);
+  data->point.y = constrain(map(p.y, 250, 3850, 0, SCREEN_H - 1), 0, SCREEN_H - 1);
+}
+
+static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uint16_t color = WHITE) {
+  lv_obj_t *l = lv_label_create(parent);
+  lv_label_set_text(l, txt);
+  lv_obj_set_style_text_color(l, lv_color_hex(color), 0);
+  lv_obj_set_style_text_font(l, size >= 28 ? &lv_font_montserrat_28 : size >= 20 ? &lv_font_montserrat_20 : size >= 16 ? &lv_font_montserrat_16 : &lv_font_montserrat_14, 0);
+  return l;
+}
+
+static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *user = nullptr, int width = 135, int height = 38) {
+  lv_obj_t *b = lv_btn_create(parent);
+  lv_obj_set_size(b, width, height);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x151515), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x454545), 0);
+  lv_obj_set_style_border_width(b, 1, 0);
+  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
+  lv_obj_t *l = lv_label_create(b);
+  lv_label_set_text(l, txt);
+  lv_obj_center(l);
+  return b;
+}
+
+static void setBlackStyle(lv_obj_t *obj) {
+  lv_obj_set_style_bg_color(obj, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
+  lv_obj_set_style_text_color(obj, lv_color_hex(0xFFFFFF), 0);
+}
+
+static void clearBody() {
+  if (keyboard) { lv_obj_del(keyboard); keyboard = nullptr; }
+  if (body) lv_obj_del(body);
+  body = lv_obj_create(root);
+  lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
+  lv_obj_set_pos(body, 0, 27);
+  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_border_width(body, 0, 0);
+  lv_obj_set_style_pad_all(body, 8, 0);
+  lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
+}
+
+static void homeEvent(lv_event_t *) { showHome(); }
+
+static void setStatus() {
+  if (!statusTime) return;
+  struct tm ti;
+  char buf[12] = "--:--";
+  if (getLocalTime(&ti, 10)) strftime(buf, sizeof(buf), "%H:%M", &ti);
+  lv_label_set_text(statusTime, buf);
+  String w = WiFi.isConnected() ? String("WiFi ") + String(WiFi.RSSI()) : "WiFi --";
+  lv_label_set_text(statusWifi, w.c_str());
+  lv_label_set_text(statusBt, btEnabled ? (bleConnected ? "BT +" : "BT ON") : "BT OFF");
+}
+
+static void makeShell() {
+  root = lv_scr_act();
+  lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
+  lv_obj_t *bar = lv_obj_create(root);
+  lv_obj_set_size(bar, SCREEN_W, 26);
+  lv_obj_set_pos(bar, 0, 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(0x080808), 0);
+  lv_obj_set_style_border_width(bar, 0, 0);
+  lv_obj_set_style_pad_all(bar, 3, 0);
+  statusTime = makeLabel(bar, "--:--", 14);
+  lv_obj_align(statusTime, LV_ALIGN_LEFT_MID, 3, 0);
+  statusWifi = makeLabel(bar, "WiFi --", 12, DIM);
+  lv_obj_align(statusWifi, LV_ALIGN_CENTER, -5, 0);
+  statusBt = makeLabel(bar, "BT OFF", 12, DIM);
+  lv_obj_align(statusBt, LV_ALIGN_RIGHT_MID, -42, 0);
+  lv_obj_t *home = lv_btn_create(bar);
+  lv_obj_set_size(home, 32, 22);
+  lv_obj_align(home, LV_ALIGN_RIGHT_MID, 0, 0);
+  lv_obj_set_style_bg_color(home, lv_color_hex(0x202020), 0);
+  lv_obj_add_event_cb(home, homeEvent, LV_EVENT_CLICKED, nullptr);
+  lv_obj_t *hl = lv_label_create(home); lv_label_set_text(hl, LV_SYMBOL_HOME); lv_obj_center(hl);
+  clearBody();
+  setStatus();
+}
+
+static void connectSavedWifi() {
+  prefs.begin("diy-phone", true);
+  String ssid = prefs.getString("ssid", "");
+  String pass = prefs.getString("pass", "");
+  prefs.end();
+  if (ssid.length()) {
+    WiFi.mode(WIFI_STA);
+    WiFi.begin(ssid.c_str(), pass.c_str());
+  }
+}
+
+static void wifiConnectTask(void *) {
+  // Wi-Fi connect is asynchronous; the LVGL loop remains responsive.
+  vTaskDelete(nullptr);
+}
+
+static void wifiConnectedEvent(lv_event_t *e) {
+  lv_obj_t *ta = (lv_obj_t *)lv_event_get_user_data(e);
+  const char *pass = lv_textarea_get_text(ta);
+  prefs.begin("diy-phone", false);
+  prefs.putString("ssid", selectedSsid);
+  prefs.putString("pass", pass);
+  prefs.end();
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(selectedSsid.c_str(), pass);
+  clearBody();
+  makeLabel(body, "Connecting...", 20);
+  makeLabel(body, selectedSsid.c_str(), 14, DIM);
+  makeButton(body, "Back", [](lv_event_t *) { showWifi(); }, nullptr, 90, 32);
+}
+
+static void openPassword(lv_event_t *e) {
+  selectedSsid = (const char *)lv_event_get_user_data(e);
+  clearBody();
+  makeLabel(body, selectedSsid.c_str(), 18);
+  lv_obj_t *ta = lv_textarea_create(body);
+  lv_obj_set_width(ta, SCREEN_W - 24);
+  lv_textarea_set_one_line(ta, true);
+  lv_textarea_set_password_mode(ta, true);
+  lv_textarea_set_placeholder_text(ta, "Wi-Fi password");
+  lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 34);
+  keyboard = lv_keyboard_create(body);
+  lv_obj_set_size(keyboard, SCREEN_W - 12, 125);
+  lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, -44);
+  lv_keyboard_set_textarea(keyboard, ta);
+  makeButton(body, "Connect", wifiConnectedEvent, ta, 110, 34);
+  makeButton(body, "Cancel", [](lv_event_t *) { showWifi(); }, nullptr, 90, 34);
+}
+
+static void scanWifiEvent(lv_event_t *) {
+  clearBody();
+  makeLabel(body, "Scanning Wi-Fi...", 18);
+  WiFi.mode(WIFI_STA);
+  WiFi.scanDelete();
+  WiFi.scanNetworks(true, true);
+}
+
+static void showWifi() {
+  clearBody();
+  makeLabel(body, "Wi-Fi settings", 20);
+  makeButton(body, "Scan networks", scanWifiEvent, nullptr, 145, 34);
+  if (WiFi.isConnected()) {
+    String s = "Connected: " + WiFi.SSID();
+    makeLabel(body, s.c_str(), 14, GREEN);
+    makeLabel(body, WiFi.localIP().toString().c_str(), 12, DIM);
+  } else makeLabel(body, "Not connected", 14, DIM);
+  makeLabel(body, "Available networks", 14);
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING || n == WIFI_SCAN_FAILED) return;
+  if (n >= 0) {
+    for (int i = 0; i < n; ++i) {
+      String ssid = WiFi.SSID(i);
+      String row = ssid + "   " + String(WiFi.RSSI(i)) + " dBm";
+      lv_obj_t *b = makeButton(body, row.c_str(), openPassword, (void *)strdup(ssid.c_str()), SCREEN_W - 24, 34);
+      (void)b;
+    }
+    WiFi.scanDelete();
+  }
+}
+
+static void bleServerConnect(BLEServer *) { bleConnected = true; }
+static void bleServerDisconnect(BLEServer *s) { bleConnected = false; s->startAdvertising(); }
+
+static const uint8_t hidReportMap[] = {
+  0x05,0x01,0x09,0x06,0xA1,0x01,0x85,0x01,0x05,0x07,0x19,0xE0,0x29,0xE7,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,
+  0x95,0x01,0x75,0x08,0x81,0x01,0x95,0x06,0x75,0x08,0x15,0x00,0x25,0x65,0x05,0x07,0x19,0x00,0x29,0x65,0x81,0x00,0xC0,
+  0x05,0x01,0x09,0x02,0xA1,0x01,0x85,0x02,0x09,0x01,0xA1,0x00,0x05,0x09,0x19,0x01,0x29,0x03,0x15,0x00,0x25,0x01,0x95,0x03,0x75,0x01,0x81,0x02,
+  0x95,0x01,0x75,0x05,0x81,0x01,0x05,0x01,0x09,0x30,0x09,0x31,0x15,0x81,0x25,0x7F,0x75,0x08,0x95,0x02,0x81,0x06,0xC0,0xC0,
+  0x05,0x0C,0x09,0x01,0xA1,0x01,0x85,0x03,0x15,0x00,0x26,0xFF,0x03,0x19,0x00,0x2A,0xFF,0x03,0x75,0x10,0x95,0x01,0x81,0x00,0xC0
+};
+
+static void startHidPeripheral() {
+  if (hid) return;
+  BLEDevice::init("DIY Phone Remote");
+  BLEServer *server = BLEDevice::createServer();
+  server->setCallbacks(new BLEServerCallbacks());
+  hid = new BLEHIDDevice(server);
+  hid->manufacturer()->setValue("DIY Phone");
+  hid->pnp(0x02, 0x1234, 0x5678, 0x0110);
+  hid->hidInfo(0x00, 0x01);
+  hid->reportMap((uint8_t *)hidReportMap, sizeof(hidReportMap));
+  keyReport = hid->inputReport(1);
+  mouseReport = hid->inputReport(2);
+  consumerReport = hid->inputReport(3);
+  hid->startServices();
+  BLEAdvertising *adv = server->getAdvertising();
+  adv->setAppearance(HID_KEYBOARD);
+  adv->addServiceUUID(hid->hidService()->getUUID());
+  adv->start();
+  btEnabled = true;
+}
+
+static void sendConsumer(uint16_t usage) {
+  if (!bleConnected || !consumerReport) return;
+  uint8_t r[2] = {(uint8_t)(usage & 0xff), (uint8_t)(usage >> 8)};
+  consumerReport->setValue(r, sizeof(r)); consumerReport->notify();
+  delay(15);
+  r[0] = 0; r[1] = 0; consumerReport->setValue(r, sizeof(r)); consumerReport->notify();
+}
+
+static void sendKey(uint8_t key, uint8_t modifiers = 0) {
+  if (!bleConnected || !keyReport) return;
+  uint8_t r[8] = {modifiers,0,key,0,0,0,0,0};
+  keyReport->setValue(r, sizeof(r)); keyReport->notify();
+  delay(12);
+  memset(r, 0, sizeof(r)); keyReport->setValue(r, sizeof(r)); keyReport->notify();
+}
+
+static void sendMouse(int8_t dx, int8_t dy, uint8_t buttons = 0) {
+  if (!bleConnected || !mouseReport) return;
+  uint8_t r[4] = {buttons, (uint8_t)dx, (uint8_t)dy, 0};
+  mouseReport->setValue(r, sizeof(r)); mouseReport->notify();
+  delay(8);
+  r[1] = 0; r[2] = 0; mouseReport->setValue(r, sizeof(r)); mouseReport->notify();
+}
+
+static void classicGapCallback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
+  if (event == ESP_BT_GAP_DISC_RES) {
+    // Classic inquiry is enabled from the Bluetooth settings screen.
+    char name[ESP_BT_GAP_MAX_BDNAME_LEN + 1] = {0};
+    uint8_t len = 0;
+    for (int i = 0; i < param->disc_res.num_prop; ++i) {
+      if (param->disc_res.prop[i].type == ESP_BT_GAP_DEV_PROP_BDNAME) {
+        len = param->disc_res.prop[i].len;
+        memcpy(name, param->disc_res.prop[i].val, min((int)len, ESP_BT_GAP_MAX_BDNAME_LEN));
+      }
+    }
+    if (len) Serial.printf("Classic device: %s\n", name);
+  }
+}
+
+static void classicScanEvent(lv_event_t *) {
+  esp_bt_gap_register_callback(classicGapCallback);
+  esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 8, 0);
+}
+
+static void btToggleEvent(lv_event_t *) {
+  if (!btEnabled) startHidPeripheral();
+  else { BLEDevice::deinit(true); hid = nullptr; keyReport = mouseReport = consumerReport = nullptr; btEnabled = false; bleConnected = false; }
+  setStatus();
+}
+
+static void showBluetooth() {
+  clearBody();
+  makeLabel(body, "Bluetooth", 20);
+  makeLabel(body, "BLE HID remote + nearby BLE scan", 12, DIM);
+  makeButton(body, btEnabled ? "Turn Bluetooth off" : "Turn Bluetooth on", btToggleEvent, nullptr, 190, 34);
+  makeButton(body, "Classic device inquiry", classicScanEvent, nullptr, 190, 34);
+  makeButton(body, "Scan BLE devices", [](lv_event_t *) {
+    if (!btEnabled) startHidPeripheral();
+    BLEScan *scan = BLEDevice::getScan();
+    scan->setActiveScan(true);
+    BLEScanResults results = scan->start(4, false);
+    clearBody();
+    makeLabel(body, "Nearby BLE devices", 18);
+    for (int i = 0; i < results.getCount(); ++i) {
+      BLEAdvertisedDevice d = results.getDevice(i);
+      String row = String(d.getName().c_str()) + "  " + String(d.getAddress().toString().c_str());
+      makeLabel(body, row.c_str(), 12, DIM);
+    }
+    scan->clearResults();
+    makeButton(body, "Back", [](lv_event_t *) { showBluetooth(); }, nullptr, 90, 32);
+  }, nullptr, 190, 34);
+  makeLabel(body, bleConnected ? "Remote: connected" : "Remote: advertising / not connected", 13, bleConnected ? GREEN : DIM);
+  makeLabel(body, "Classic inquiry reports names to USB serial. BLE HID is the remote peripheral.", 11, DIM);
+}
+
+static void nextClockEvent(lv_event_t *) {
+  clockFace = (clockFace + 1) % 3;
+  prefs.begin("diy-phone", false); prefs.putUChar("face", clockFace); prefs.end();
+  showClock();
+}
+
+static void clockTick(lv_timer_t *) {
+  if (!body) return;
+  setStatus();
+}
+
+static void showClock() {
+  clearBody();
+  struct tm ti;
+  char timeBuf[16] = "--:--:--", dateBuf[32] = "Waiting for NTP...";
+  if (getLocalTime(&ti, 10)) { strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", &ti); strftime(dateBuf, sizeof(dateBuf), "%a, %d %b %Y", &ti); }
+  if (clockFace == 0) {
+    lv_obj_t *l = makeLabel(body, timeBuf, 28); lv_obj_align(l, LV_ALIGN_CENTER, 0, -24);
+  } else if (clockFace == 1) {
+    lv_obj_t *l = makeLabel(body, timeBuf, 20); lv_obj_align(l, LV_ALIGN_CENTER, 0, -18);
+    makeLabel(body, "      . 12 .", 14, DIM);
+    makeLabel(body, "   9     +     3", 14, WHITE);
+    makeLabel(body, "      . 6 .", 14, DIM);
+  } else {
+    lv_obj_t *l = makeLabel(body, String("> ").concat(timeBuf).c_str(), 20, GREEN); lv_obj_align(l, LV_ALIGN_CENTER, 0, -20);
+    makeLabel(body, "SYS.CLOCK // NTP SYNC", 12, GREEN);
+  }
+  lv_obj_t *d = makeLabel(body, dateBuf, 13, DIM); lv_obj_align(d, LV_ALIGN_CENTER, 0, 20);
+  String net = WiFi.isConnected() ? "Wi-Fi " + WiFi.localIP().toString() : "Wi-Fi offline";
+  lv_obj_t *n = makeLabel(body, net.c_str(), 11, DIM); lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, -5);
+  makeButton(body, "Change face", nextClockEvent, nullptr, 110, 30);
+  makeButton(body, stopwatchRunning ? "Stopwatch: running" : "Start stopwatch", [](lv_event_t *) {
+    if (!stopwatchRunning) { stopwatchStart = millis(); stopwatchRunning = true; }
+    else stopwatchRunning = false;
+    showClock();
+  }, nullptr, 140, 30);
+}
+
+static bool callRouter(LabDevice &d, bool block) {
+  if (!ROUTER_CONTROL_URL[0]) return false;
+  String url = ROUTER_CONTROL_URL;
+  url.replace("{ip}", d.ip); url.replace("{mac}", d.mac);
+  url.replace("{action}", block ? "block" : "unblock");
+  HTTPClient http;
+  http.setTimeout(3500);
+  if (!http.begin(url)) return false;
+  http.addHeader("Content-Type", "application/json");
+  if (ROUTER_BEARER_TOKEN[0]) http.addHeader("Authorization", String("Bearer ") + ROUTER_BEARER_TOKEN);
+  String bodyJson = String("{\"ip\":\"") + d.ip + "\",\"mac\":\"" + d.mac + "\",\"action\":\"" + (block ? "block" : "unblock") + "\"}";
+  int code = http.POST(bodyJson);
+  http.end();
+  return code >= 200 && code < 300;
+}
+
+static void deviceToggleEvent(lv_event_t *e) {
+  LabDevice *d = (LabDevice *)lv_event_get_user_data(e);
+  bool desired = !d->blocked;
+  if (callRouter(*d, desired)) d->blocked = desired;
+  showNetworkPause();
+}
+
+static void showNetworkPause() {
+  clearBody();
+  makeLabel(body, "Network device pause", 18);
+  makeLabel(body, "Configured lab devices only", 12, DIM);
+  for (auto &d : labDevices) {
+    String label = String(d.name) + "  " + d.ip + (d.blocked ? "  [BLOCKED]" : "  [ALLOWED]");
+    makeLabel(body, label.c_str(), 12, d.blocked ? RED : WHITE);
+    makeButton(body, d.blocked ? "Unblock device" : "Pause internet", deviceToggleEvent, &d, 170, 32);
+  }
+  if (!ROUTER_CONTROL_URL[0]) makeLabel(body, "Set ROUTER_CONTROL_URL in src/main.cpp to your router's documented API endpoint. No device is changed until configured.", 11, DIM);
+}
+
+static void mediaButton(lv_event_t *e) {
+  uint16_t usage = (uint16_t)(uintptr_t)lv_event_get_user_data(e);
+  sendConsumer(usage);
+}
+static void mouseLeft(lv_event_t *) { sendMouse(0,0,1); sendMouse(0,0,0); }
+static void mouseRight(lv_event_t *) { sendMouse(0,0,2); sendMouse(0,0,0); }
+
+static void showCompanion() {
+  clearBody();
+  makeLabel(body, "DIY Phone • Companion", 18);
+  makeButton(body, "Media", [](lv_event_t *) { showCompanion(); }, nullptr, 90, 30);
+  makeButton(body, "Trackpad", [](lv_event_t *) {
+    clearBody(); makeLabel(body, "Trackpad", 18);
+    makeLabel(body, "Drag on the screen to move pointer. Tap to click.", 12, DIM);
+    makeButton(body, "Left click", mouseLeft, nullptr, 120, 34);
+    makeButton(body, "Right click", mouseRight, nullptr, 120, 34);
+    makeButton(body, "Sensitivity -", [](lv_event_t *) { mouseSensitivity = max(1, mouseSensitivity-1); }, nullptr, 100, 30);
+    makeButton(body, "Sensitivity +", [](lv_event_t *) { mouseSensitivity = min(10, mouseSensitivity+1); }, nullptr, 100, 30);
+    makeButton(body, "Back", [](lv_event_t *) { showCompanion(); }, nullptr, 80, 28);
+  }, nullptr, 90, 30);
+  makeButton(body, "Keyboard", [](lv_event_t *) {
+    clearBody(); makeLabel(body, "Keyboard", 18);
+    lv_obj_t *ta = lv_textarea_create(body); lv_obj_set_width(ta, SCREEN_W-20); lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 30);
+    keyboard = lv_keyboard_create(body); lv_obj_set_size(keyboard, SCREEN_W-12, 135); lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_keyboard_set_textarea(keyboard, ta);
+    lv_obj_add_event_cb(keyboard, [](lv_event_t *ev) {
+      if (lv_event_get_code(ev) != LV_EVENT_VALUE_CHANGED) return;
+      uint16_t key = lv_btnmatrix_get_selected_btn(lv_event_get_target(ev));
+      const char *txt = lv_btnmatrix_get_btn_text(lv_event_get_target(ev), key);
+      if (txt && strlen(txt) == 1) {
+        char c = txt[0];
+        uint8_t code = (c >= 'a' && c <= 'z') ? (uint8_t)(c - 'a' + 4) : (c >= '1' && c <= '9') ? (uint8_t)(c - '1' + 30) : c == '0' ? 39 : 0;
+        if (code) sendKey(code);
+      }
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+  }, nullptr, 90, 30);
+  makeLabel(body, "NTP clock", 12, DIM);
+  struct tm ti; char b[16] = "--:--";
+  if (getLocalTime(&ti, 10)) strftime(b, sizeof(b), "%H:%M", &ti);
+  makeLabel(body, b, 28);
+  makeButton(body, "Play / Pause", mediaButton, (void *)0x00CD, 90, 38);
+  makeButton(body, "Previous", mediaButton, (void *)0x00B6, 90, 38);
+  makeButton(body, "Next", mediaButton, (void *)0x00B5, 90, 38);
+  makeButton(body, "Volume +", mediaButton, (void *)0x00E9, 90, 34);
+  makeButton(body, "Volume -", mediaButton, (void *)0x00EA, 90, 34);
+  makeButton(body, "Mute", mediaButton, (void *)0x00E2, 90, 34);
+  makeButton(body, wifiYield ? "Resume Wi-Fi" : "Yield Wi-Fi", [](lv_event_t *) {
+    wifiYield = !wifiYield;
+    if (wifiYield) WiFi.setSleep(true);
+    else WiFi.setSleep(false);
+    showCompanion();
+  }, nullptr, 120, 30);
+}
+
+static void showHome() {
+  clearBody();
+  makeLabel(body, "DIY PHONE", 20);
+  makeLabel(body, "CYD • BLACK UI", 11, DIM);
+  makeButton(body, "Wi-Fi settings", [](lv_event_t *) { showWifi(); }, nullptr, 145, 36);
+  makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, 145, 36);
+  makeButton(body, "Clock & widgets", [](lv_event_t *) { showClock(); }, nullptr, 145, 36);
+  makeButton(body, "Network pause", [](lv_event_t *) { showNetworkPause(); }, nullptr, 145, 36);
+  makeButton(body, "Car companion", [](lv_event_t *) { showCompanion(); }, nullptr, 145, 36);
+}
+
+static void appTick(lv_timer_t *) {
+  setStatus();
+  int scan = WiFi.scanComplete();
+  if (scan >= 0 && body && lv_obj_get_child_cnt(body) == 2) showWifi();
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(CYD_TFT_BL, OUTPUT); digitalWrite(CYD_TFT_BL, HIGH);
+  tft.begin(); tft.setRotation(SCREEN_ROTATION); tft.fillScreen(TFT_BLACK);
+  touchBus.begin(CYD_TOUCH_SCK, CYD_TOUCH_MISO, CYD_TOUCH_MOSI, CYD_TOUCH_CS);
+  touch.begin(touchBus); touch.setRotation(SCREEN_ROTATION);
+  lv_init();
+  lv_disp_draw_buf_init(&drawBuf, drawPixels, nullptr, SCREEN_W * 18);
+  static lv_disp_drv_t disp; lv_disp_drv_init(&disp);
+  disp.hor_res = SCREEN_W; disp.ver_res = SCREEN_H; disp.flush_cb = flushDisplay; disp.draw_buf = &drawBuf;
+  lv_disp_drv_register(&disp);
+  static lv_indev_drv_t indev; lv_indev_drv_init(&indev); indev.type = LV_INDEV_TYPE_POINTER; indev.read_cb = readTouch; lv_indev_drv_register(&indev);
+  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); prefs.end();
+  WiFi.mode(WIFI_STA);
+  connectSavedWifi();
+  configTime(0, 0, "pool.ntp.org", "time.nist.gov");
+  setenv("TZ", "ICT-7", 1); tzset();
+  makeShell();
+  showHome();
+  lv_timer_create(appTick, 1000, nullptr);
+}
+
+void loop() {
+  static uint32_t last = millis();
+  uint32_t now = millis();
+  lv_tick_inc(now - last); last = now;
+  lv_timer_handler();
+  delay(5);
+}
