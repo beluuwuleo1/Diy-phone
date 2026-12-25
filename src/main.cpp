@@ -23,6 +23,7 @@ static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;
 static lv_obj_t *keyboard = nullptr;
 static String selectedSsid;
 static bool btEnabled = false;
+static bool wifiScanPending = false;
 static bool bleConnected = false;
 static BLEHIDDevice *hid = nullptr;
 static BLECharacteristic *keyReport = nullptr;
@@ -212,6 +213,7 @@ static void openPassword(lv_event_t *e) {
 }
 
 static void scanWifiEvent(lv_event_t *) {
+  wifiScanPending = true;
   clearBody();
   makeLabel(body, "Scanning Wi-Fi...", 18);
   WiFi.mode(WIFI_STA);
@@ -242,8 +244,10 @@ static void showWifi() {
   }
 }
 
-static void bleServerConnect(BLEServer *) { bleConnected = true; }
-static void bleServerDisconnect(BLEServer *s) { bleConnected = false; s->startAdvertising(); }
+class PhoneServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer *) override { bleConnected = true; }
+  void onDisconnect(BLEServer *server) override { bleConnected = false; server->startAdvertising(); }
+};
 
 static const uint8_t hidReportMap[] = {
   0x05,0x01,0x09,0x06,0xA1,0x01,0x85,0x01,0x05,0x07,0x19,0xE0,0x29,0xE7,0x15,0x00,0x25,0x01,0x75,0x01,0x95,0x08,0x81,0x02,
@@ -257,7 +261,7 @@ static void startHidPeripheral() {
   if (hid) return;
   BLEDevice::init("DIY Phone Remote");
   BLEServer *server = BLEDevice::createServer();
-  server->setCallbacks(new BLEServerCallbacks());
+  server->setCallbacks(new PhoneServerCallbacks());
   hid = new BLEHIDDevice(server);
   hid->manufacturer()->setValue("DIY Phone");
   hid->pnp(0x02, 0x1234, 0x5678, 0x0110);
@@ -490,7 +494,7 @@ static void showHome() {
 static void appTick(lv_timer_t *) {
   setStatus();
   int scan = WiFi.scanComplete();
-  if (scan >= 0 && body && lv_obj_get_child_cnt(body) == 2) showWifi();
+  if (wifiScanPending && scan >= 0) { wifiScanPending = false; showWifi(); }
 }
 
 void setup() {
