@@ -318,6 +318,7 @@ static void classicGapCallback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_
 }
 
 static void classicScanEvent(lv_event_t *) {
+  if (!btEnabled) startHidPeripheral();
   esp_bt_gap_register_callback(classicGapCallback);
   esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 8, 0);
 }
