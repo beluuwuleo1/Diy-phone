@@ -1140,8 +1140,10 @@ static void showHome() {
     lv_obj_add_event_cb(githubHomeLabel,[](lv_event_t *){showGithubLive();},LV_EVENT_CLICKED,nullptr);
     lv_obj_add_event_cb(githubHomeLabel,[](lv_event_t *){showWidgetCustomizer(3);},LV_EVENT_LONG_PRESSED,nullptr);
   }
-  lv_obj_t *hint=makeLabel(body,"← faces   hold: customize   ↑ apps   ↓ controls",9,DIM);
-  lv_obj_align(hint,LV_ALIGN_BOTTOM_MID,0,-2);
+  if (homeFace != 0) {
+    lv_obj_t *hint=makeLabel(body,"← faces   hold: customize   ↑ apps   ↓ controls",9,DIM);
+    lv_obj_align(hint,LV_ALIGN_BOTTOM_MID,0,-2);
+  }
 }
 static void appTick(lv_timer_t *) {
   setStatus();
