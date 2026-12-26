@@ -23,6 +23,7 @@ static Preferences prefs;
 static WebServer webServer(80);
 static bool webUiStarted = false;
 static volatile int webAction = 0;
+static volatile bool webRebootPending = false;
 static volatile int webBrightness = -1;
 static lv_disp_draw_buf_t drawBuf;
 static lv_color_t drawPixels[SCREEN_W * 18];
@@ -156,21 +157,38 @@ static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb,
 
 static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DIY Phone</title><style>
-body{margin:0;background:#eef1f8;color:#17213a;font:15px system-ui}header{background:linear-gradient(110deg,#3985ee,#5aa9e9);color:white;padding:18px}main{padding:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:white;border-radius:14px;padding:16px;box-shadow:0 3px 12px #1b315015}.big{font-size:25px;font-weight:700}.muted{color:#71809a;font-size:13px}button{border:0;background:#3478f6;color:white;border-radius:9px;padding:11px;margin:4px}input{width:100%}.address{background:#dceaff;padding:14px;border-radius:12px;margin-bottom:14px}
-</style></head><body><header><b>▣ DIY PHONE · WEB UI</b><span style="float:right" id="wifi">Loading…</span></header><main><h1>Dashboard</h1><div class="address">OPEN ON YOUR LOCAL WI-FI · <b id="url">http://…:80</b><div class="muted">No login · same Wi-Fi network only</div></div><div class="grid">
-<div class="card"><h3>Device</h3><div class="big">Online</div><span class="muted">ESP32 CYD</span></div>
-<div class="card"><h3>Free Memory</h3><div class="big" id="heap">—</div><span class="muted">Heap available</span></div>
-<div class="card"><h3>Wi-Fi Signal</h3><div class="big" id="rssi">—</div><span class="muted" id="ssid">—</span></div>
-<div class="card"><h3>Uptime</h3><div class="big" id="uptime">—</div></div>
-<div class="card"><h3>Network / Web UI</h3><div class="muted">IP address</div><b id="ip">—</b><p>Port <b>80</b></p></div>
-<div class="card"><h3>Internet Speed Test</h3><p>Ping <b id="ping">—</b> · Download <b id="down">—</b> · Upload <b id="up">—</b></p><button onclick="speed()">Run Test</button><p class="muted" id="msg">Browser test via Cloudflare endpoints.</p></div>
-<div class="card"><h3>Quick Controls</h3><button onclick="ctl('home')">Home</button><button onclick="ctl('wifi')">Wi-Fi</button><button onclick="ctl('bluetooth')">Bluetooth</button><button onclick="ctl('clock')">Clock</button><button onclick="ctl('companion')">Car Companion</button><button onclick="ctl('weather')">Weather</button><button onclick="ctl('monitor')">System Monitor</button></div>
-<div class="card"><h3>Display Brightness</h3><input type="range" min="20" max="255" value="220" onchange="ctl('brightness',this.value)"></div>
-</div></main><script>
-async function refresh(){try{let d=await(await fetch('/api/status')).json();url.textContent='http://'+d.ip+':80';ip.textContent=d.ip;heap.textContent=d.heap+' KB';rssi.textContent=d.rssi+' dBm';ssid.textContent=d.ssid||'Offline';uptime.textContent=d.uptime;wifi.textContent=d.wifi?'Wi-Fi connected':'Wi-Fi offline'}catch(e){wifi.textContent='Offline'}}async function ctl(a,v){await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+a+'&value='+(v||'')})}
-async function speed(){msg.textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});ping.textContent=Math.round(performance.now()-t)+' ms';let n=4000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();down.textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(700000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});up.textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';msg.textContent='Test complete.'}catch(e){msg.textContent='Could not reach speed test server.'}}refresh();setInterval(refresh,3000);
+:root{--accent:#3478f6}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf1ff;font:14px system-ui}header{background:linear-gradient(110deg,#172e50,#245b99);padding:18px;position:sticky;top:0}main{padding:14px;max-width:980px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#141f30;border:1px solid #263750;border-radius:14px;padding:15px}.big{font-size:24px;font-weight:700}.muted{color:#9aabc2;font-size:12px}button{border:0;background:var(--accent);color:white;border-radius:9px;padding:10px 12px;margin:4px;cursor:pointer}input,select{width:100%;padding:9px;margin:5px 0;border-radius:8px;border:1px solid #40536c;background:#0b1524;color:#eaf1ff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{flex:1}.pill{display:inline-block;padding:5px 8px;background:#20334b;border-radius:20px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8eb;font-size:12px}.danger{background:#a83c48}.wide{width:100%}
+</style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><main>
+<div class="card"><b>Device dashboard</b><div class="muted">Local network control · <span id="url">http://…</span> · Port 80</div><div class="row"><span class="pill" id="bt">Bluetooth: —</span><span class="pill" id="weather">Weather: —</span></div></div><br>
+<div class="grid">
+<section class="card"><h3>Device status</h3><div class="big" id="heap">—</div><div class="muted">Free heap</div><p>Wi-Fi: <b id="ssid">—</b> · <b id="rssi">—</b></p><p>IP: <b id="ip">—</b></p><p>Uptime: <b id="uptime">—</b></p><p>Bluetooth: <b id="btDetail">—</b></p></section>
+<section class="card"><h3>Quick controls</h3><div class="row"><button onclick="ctl('home')">Home</button><button onclick="ctl('wifi')">Wi-Fi</button><button onclick="ctl('bluetooth')">Bluetooth</button></div><div class="row"><button onclick="ctl('clock')">Clock</button><button onclick="ctl('companion')">Companion</button><button onclick="ctl('weather')">Weather</button></div><div class="row"><button onclick="ctl('monitor')">System monitor</button><button onclick="ctl('flipper')">Flipper Mode</button></div></section>
+<section class="card"><h3>Display & appearance</h3><label>Brightness</label><input id="bright" type="range" min="20" max="255" value="220" oninput="ctl('brightness',this.value)"><label>Accent color</label><input id="accent" type="color" value="#3478f6"><label>Wallpaper color</label><input id="wallpaper" type="color" value="#101827"><button onclick="saveAppearance()">Apply appearance</button><p class="muted">Changes are stored in device preferences.</p></section>
+<section class="card"><h3>Home widgets</h3><label>Home widget content</label><select id="widgetMode"><option value="0">Weather</option><option value="1">System status</option><option value="2">Date & calendar</option></select><label>GitHub widget</label><select id="ghWidget"><option value="1">Show</option><option value="0">Hide</option></select><button onclick="saveWidgets()">Save widgets</button></section>
+<section class="card"><h3>Weather location</h3><input id="city" placeholder="City or town"><button onclick="saveCity()">Search & save location</button><div class="muted" id="cityMsg">Current location is shown above.</div></section>
+<section class="card"><h3>Wi-Fi scanner</h3><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to view SSIDs and signal levels.</div></section>
+<section class="card"><h3>GitHub LIVE</h3><div id="ghStatus" class="big">Loading…</div><div id="ghDetail" class="muted"></div><pre id="commits">Fetching recent commits…</pre><button onclick="loadGithub()">Refresh GitHub</button></section>
+<section class="card"><h3>Saved settings viewer</h3><button onclick="loadSaved()">View saved settings</button><pre id="saved">Not loaded.</pre></section>
+<section class="card"><h3>Internet speed test</h3><p>Ping <b id="ping">—</b> · Download <b id="down">—</b> · Upload <b id="up">—</b></p><button onclick="speed()">Run test</button><p class="muted" id="msg">Runs from the browser using Cloudflare endpoints.</p></section>
+<section class="card"><h3>Device maintenance</h3><button class="danger wide" onclick="reboot()">Restart CYD</button><p class="muted">The device will disconnect briefly and restart. This board has no software power-off mode.</p></section>
+</div><p class="muted">Security note: this dashboard currently has no login. Use only on a trusted private Wi-Fi network; anyone on that network may control the device.</p>
+</main><script>
+const $=id=>document.getElementById(id);
+async function api(path,opts){let r=await fetch(path,opts||{});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function ctl(action,value=''){try{await api('/api/control',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+encodeURIComponent(action)+'&value='+encodeURIComponent(value)})}catch(e){alert('Command failed: '+e)}}
+async function refresh(){try{let d=await api('/api/status');$('url').textContent='http://'+d.ip+':80';$('ip').textContent=d.ip;$('heap').textContent=d.heap+' KB';$('rssi').textContent=d.rssi+' dBm';$('ssid').textContent=d.ssid||'Offline';$('uptime').textContent=d.uptime;$('wifi').textContent=d.wifi?'Wi-Fi connected':'Wi-Fi offline';$('bt').textContent='Bluetooth: '+(d.bt?'ON':'OFF');$('btDetail').textContent=d.bt?(d.bleConnected?'Phone connected':'Enabled · not connected'):'Off';$('weather').textContent='Weather: '+d.city;$('bright').value=d.brightness;$('accent').value='#'+d.accent.toString(16).padStart(6,'0');$('wallpaper').value='#'+d.wallpaper.toString(16).padStart(6,'0');$('widgetMode').value=d.widgetMode;$('ghWidget').value=d.ghWidget?'1':'0';$('city').placeholder=d.city}catch(e){$('wifi').textContent='Offline'}}
+async function saveAppearance(){let body=new URLSearchParams({accent:$('accent').value.slice(1),wallpaper:$('wallpaper').value.slice(1)});await api('/api/settings',{method:'POST',body});alert('Appearance saved')}
+async function saveWidgets(){let body=new URLSearchParams({widgetMode:$('widgetMode').value,ghWidget:$('ghWidget').value});await api('/api/settings',{method:'POST',body});alert('Widgets saved')}
+async function saveCity(){let body=new URLSearchParams({city:$('city').value});$('cityMsg').textContent='Searching…';try{let d=await api('/api/weather',{method:'POST',body});$('cityMsg').textContent=d.message;refresh()}catch(e){$('cityMsg').textContent='Could not find that location.'}}
+async function scanWifi(){let el=$('wifiResults');el.textContent='Scanning…';try{await api('/api/wifi/scan',{method:'POST'});setTimeout(async()=>{try{let d=await api('/api/wifi/results');el.innerHTML=d.networks.map(n=>'<p>'+esc(n.ssid||'(hidden)')+' · '+n.rssi+' dBm · '+(n.secure?'secured':'open')+'</p>').join('')||'No networks found'}catch(e){el.textContent='Scan unavailable'}},6500)}catch(e){el.textContent='Could not start scan'}}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+async function loadGithub(){try{let d=await api('/api/github');$('ghStatus').textContent=d.status;$('ghDetail').textContent=d.detail;$('commits').textContent=d.commits.join('\n')||'No recent commits cached'}catch(e){$('ghStatus').textContent='Unavailable'}}
+async function loadSaved(){try{$('saved').textContent=JSON.stringify(await api('/api/saved'),null,2)}catch(e){$('saved').textContent='Could not read saved settings'}}
+async function reboot(){if(!confirm('Restart the DIY Phone now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
+async function speed(){ $('msg').textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});$('ping').textContent=Math.round(performance.now()-t)+' ms';let n=3000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();$('down').textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(300000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});$('up').textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';$('msg').textContent='Test complete'}catch(e){$('msg').textContent='Speed test endpoint unavailable'}}
+refresh();loadGithub();setInterval(refresh,3000);setInterval(loadGithub,30000);
 </script></body></html>
-)DIYHTML";
+)DIYHTML";;
 
 static void setBlackStyle(lv_obj_t *obj) {
   lv_obj_set_style_bg_color(obj, lv_color_hex(0x000000), 0);
@@ -903,29 +921,75 @@ static void startWebUi() {
   if (webUiStarted) return;
   webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
   webServer.on("/api/status", HTTP_GET, [](){
-    uint32_t sec=millis()/1000;
-    String ip=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0";
-    String json="{\"ip\":\""+ip+"\",\"wifi\":"+String(WiFi.isConnected()?"true":"false")+
-      ",\"ssid\":\""+(WiFi.isConnected()?WiFi.SSID():"")+"\",\"rssi\":"+String(WiFi.isConnected()?WiFi.RSSI():0)+
-      ",\"heap\":"+String(ESP.getFreeHeap()/1024)+",\"uptime\":\""+String(sec/3600)+"h "+String((sec/60)%60)+"m\"}";
-    webServer.send(200,"application/json",json);
+    DynamicJsonDocument d(1024);
+    d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0"; d["wifi"]=WiFi.isConnected();
+    d["ssid"]=WiFi.isConnected()?WiFi.SSID():""; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
+    d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
+    d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
+    d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
+    d["widgetMode"]=homeWidgetMode; d["ghWidget"]=githubWidgetEnabled;
+    String json; serializeJson(d,json); webServer.send(200,"application/json",json);
   });
   webServer.on("/api/control", HTTP_POST, [](){
     String a=webServer.arg("action");
     if(a=="brightness") webBrightness=constrain(webServer.arg("value").toInt(),20,255);
-    else if(a=="home") webAction=1; else if(a=="wifi") webAction=2;
-    else if(a=="bluetooth") webAction=3; else if(a=="clock") webAction=4;
-    else if(a=="companion") webAction=5; else if(a=="weather") webAction=6;
-    else if(a=="monitor") webAction=7;
-    webServer.send(200,"application/json","{\"ok\":true}");
+    else if(a=="home") webAction=1; else if(a=="wifi") webAction=2; else if(a=="bluetooth") webAction=3;
+    else if(a=="clock") webAction=4; else if(a=="companion") webAction=5; else if(a=="weather") webAction=6;
+    else if(a=="monitor") webAction=7; else if(a=="reboot") webRebootPending=true;
+    else if(a=="flipper") { webServer.send(501,"application/json","{\\"ok\\":false,\\"message\\":\\"Flipper Mode is not in this firmware build yet\\"}"); return; }
+    webServer.send(200,"application/json","{\\"ok\\":true}");
+  });
+  webServer.on("/api/settings", HTTP_POST, [](){
+    if(webServer.hasArg("accent")) accentColor=strtoul(webServer.arg("accent").c_str(),nullptr,16)&0xFFFFFF;
+    if(webServer.hasArg("wallpaper")) wallpaperColor=strtoul(webServer.arg("wallpaper").c_str(),nullptr,16)&0xFFFFFF;
+    if(webServer.hasArg("widgetMode")) homeWidgetMode=constrain(webServer.arg("widgetMode").toInt(),0,2);
+    if(webServer.hasArg("ghWidget")) githubWidgetEnabled=(webServer.arg("ghWidget")=="1");
+    saveAllSettings(); webServer.send(200,"application/json","{\\"ok\\":true}");
+  });
+  webServer.on("/api/weather", HTTP_POST, [](){
+    String city=webServer.arg("city"); city.trim();
+    if(!city.length() || !WiFi.isConnected()){webServer.send(400,"application/json","{\\"message\\":\\"Enter a city and connect Wi-Fi first\\"}");return;}
+    WiFiClientSecure client; client.setInsecure(); HTTPClient http;
+    String url="https://geocoding-api.open-meteo.com/v1/search?name="+weatherEncode(city)+"&count=1&language=en&format=json";
+    if(!http.begin(client,url)){webServer.send(502,"application/json","{\\"message\\":\\"Geocoding unavailable\\"}");return;}
+    int code=http.GET(); String payload=code==HTTP_CODE_OK?http.getString():""; http.end();
+    DynamicJsonDocument doc(4096);
+    if(deserializeJson(doc,payload) || !doc["results"].is<JsonArray>() || doc["results"].size()==0){webServer.send(404,"application/json","{\\"message\\":\\"Location not found\\"}");return;}
+    JsonObject hit=doc["results"][0]; weatherLatitude=hit["latitude"]|0.0; weatherLongitude=hit["longitude"]|0.0;
+    weatherLocation=String((const char*)(hit["name"]|""))+(hit["country"].is<const char*>()?String(", ")+String((const char*)hit["country"]):"");
+    saveAllSettings(); webServer.send(200,"application/json","{\\"message\\":\\"Weather location saved\\"}");
+  });
+  webServer.on("/api/wifi/scan", HTTP_POST, [](){
+    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\\"ok\\":false}");return;}
+    WiFi.scanDelete(); WiFi.scanNetworks(true,true); webServer.send(200,"application/json","{\\"ok\\":true}");
+  });
+  webServer.on("/api/wifi/results", HTTP_GET, [](){
+    int n=WiFi.scanComplete(); DynamicJsonDocument doc(4096); JsonArray arr=doc.createNestedArray("networks");
+    if(n>=0){for(int i=0;i<n && i<25;i++){JsonObject o=arr.createNestedObject();o["ssid"]=WiFi.SSID(i);o["rssi"]=WiFi.RSSI(i);o["secure"]=WiFi.encryptionType(i)!=WIFI_AUTH_OPEN;}WiFi.scanDelete();}
+    String json;serializeJson(doc,json);webServer.send(n==WIFI_SCAN_RUNNING?202:200,"application/json",json);
+  });
+  webServer.on("/api/github", HTTP_GET, [](){
+    DynamicJsonDocument doc(1024); char status[72],detail[112];
+    portENTER_CRITICAL(&githubMux);strncpy(status,githubBuildLine,sizeof(status)-1);status[sizeof(status)-1]=0;strncpy(detail,githubBuildDetail,sizeof(detail)-1);detail[sizeof(detail)-1]=0;
+    doc["status"]=status;doc["detail"]=detail;JsonArray commits=doc.createNestedArray("commits");for(uint8_t i=0;i<githubCommitCount;i++)commits.add(githubCommitLines[i]);portEXIT_CRITICAL(&githubMux);
+    String json;serializeJson(doc,json);webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/saved", HTTP_GET, [](){
+    DynamicJsonDocument doc(1024);prefs.begin("diy-phone",true);
+    doc["clockFace"]=prefs.getUChar("face",0);doc["homeFace"]=prefs.getUChar("homeFace",0);doc["widgetMode"]=prefs.getUChar("widgetMode",0);
+    doc["githubWidget"]=prefs.getBool("ghWidget",true);doc["brightness"]=prefs.getUChar("bright",220);doc["accent"]=prefs.getUInt("accent",0x3478F6);
+    doc["wallpaper"]=prefs.getUInt("wallpaper",0x101827);doc["use24Hour"]=prefs.getBool("24h",true);doc["animations"]=prefs.getBool("anim",true);
+    doc["weatherCity"]=prefs.getString("weatherCity","Bangkok");doc["wifiSSID"]=prefs.getString("ssid","");prefs.end();
+    String json;serializeJson(doc,json);webServer.send(200,"application/json",json);
   });
   webServer.begin(); webUiStarted=true;
   Serial.printf("DIY Phone Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
 }
 static void handleWebActions(){
-  if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);prefs.begin("diy-phone",false);prefs.putUChar("bright",backlightLevel);prefs.end();}
+  if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);saveAllSettings();}
   int a=webAction;webAction=0;
   switch(a){case 1:showHome();break;case 2:showWifi();break;case 3:showBluetooth();break;case 4:showClock();break;case 5:showCompanion();break;case 6:showWeather();break;case 7:showSystemMonitor();break;}
+  if(webRebootPending){webRebootPending=false;delay(250);ESP.restart();}
 }
 static bool githubGet(const String &url, String &payload) {
   WiFiClientSecure client;
