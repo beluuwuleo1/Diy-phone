@@ -1042,13 +1042,13 @@ static void showGithubLive() {
   count=githubCommitCount;
   for(uint8_t i=0;i<5;i++){strncpy(commits[i],githubCommitLines[i],sizeof(commits[i])-1);commits[i][sizeof(commits[i])-1]=0;}
   portEXIT_CRITICAL(&githubMux);
-  makeLabel(body,status,13,GREEN);
+  uint32_t statusColor = strstr(status,"FAIL") ? RED : strstr(status,"SUCCESS") ? GREEN : 0xF2D35C;
+  makeLabel(body,status,13,statusColor);
   makeLabel(body,detail,11,DIM);
   makeLabel(body,"Recent commits · beluuwuleo1/Diy-phone",11,0xF2D35C);
   if(!count) makeLabel(body,"Waiting for commit data...",10,DIM);
   for(uint8_t i=0;i<count;i++) makeLabel(body,commits[i],10,WHITE);
   makeButton(body,"Refresh",[](lv_event_t *){xTaskCreate(githubPollTask,"githubRefresh",8192,nullptr,1,nullptr);},nullptr,90,28);
-  makeButton(body,"Open GitHub",[](lv_event_t *){ /* Opened from the browser dashboard instead. */ makeLabel(body,"Visit github.com/beluuwuleo1/Diy-phone",10,DIM); },nullptr,110,28);
   makeButton(body,"Back",[](lv_event_t *){showHome();},nullptr,75,28);
 }
 static void showSpeedTest(){
