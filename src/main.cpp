@@ -885,6 +885,23 @@ static void showFacePicker() {
       showHome();
     }, (void *)(uintptr_t)i, 132, 34);
   }
+  makeLabel(body, "Dashboard profiles", 13, 0xF2D35C);
+  makeButton(body, "Default", [](lv_event_t *) {
+    homeFace=0; homeWidgetMode=0; githubWidgetEnabled=true; focusMode=false; homeClockStyle=0;
+    saveAllSettings(); showHome();
+  }, nullptr, 132, 30);
+  makeButton(body, "Developer", [](lv_event_t *) {
+    homeFace=0; homeWidgetMode=1; githubWidgetEnabled=true; focusMode=false; homeClockStyle=1;
+    saveAllSettings(); showHome();
+  }, nullptr, 132, 30);
+  makeButton(body, "Media", [](lv_event_t *) {
+    homeFace=1; homeWidgetMode=0; githubWidgetEnabled=false; focusMode=false; homeClockStyle=0;
+    saveAllSettings(); showHome();
+  }, nullptr, 132, 30);
+  makeButton(body, "Focus", [](lv_event_t *) {
+    homeFace=3; homeWidgetMode=2; githubWidgetEnabled=false; focusMode=true; homeClockStyle=1;
+    saveAllSettings(); showHome();
+  }, nullptr, 132, 30);
   makeLabel(body, "Swipe left / right to switch faces", 11, DIM);
   makeButton(body, "Done", [](lv_event_t *) { showHome(); }, nullptr, 90, 28);
 }
@@ -1409,7 +1426,7 @@ static void appTick(lv_timer_t *) {
       uint32_t left = elapsed >= timerDuration ? 0 : timerDuration-elapsed;
       snprintf(line, sizeof(line), "Timer: %02lu:%02lu", (unsigned long)(left/60), (unsigned long)(left%60));
       lv_label_set_text(clockExtraLabel, line);
-      if (!left) { timerRunning = false; lv_obj_set_style_text_color(clockExtraLabel, lv_color_hex(RED), 0); }
+      if (!left) { timerRunning = false; pushNotification("Timer finished"); lv_obj_set_style_text_color(clockExtraLabel, lv_color_hex(RED), 0); }
     }
   }
   int scan = WiFi.scanComplete();
