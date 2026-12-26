@@ -980,7 +980,8 @@ static void githubPollTask(void *parameter) {
             if (String(status)=="completed") {
               state=String(conclusion).length()?String(conclusion):"completed";
               step=state=="success"?"All steps passed":state=="failure"?"A workflow step failed":state;
-            } else if (runId) {
+            }
+            if (runId && (String(status)!="completed" || state=="failure")) {
               String jobsJson;
               if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/actions/runs/"+String(runId)+"/jobs?per_page=20",jobsJson)) {
                 DynamicJsonDocument jobsDoc(18000);
