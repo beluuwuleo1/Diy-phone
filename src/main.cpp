@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WebServer.h>
 #include <HTTPClient.h>
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
@@ -18,6 +19,10 @@ static TFT_eSPI tft;
 static SPIClass touchBus(VSPI);
 static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
 static Preferences prefs;
+static WebServer webServer(80);
+static bool webUiStarted = false;
+static volatile int webAction = 0;
+static volatile int webBrightness = -1;
 static lv_disp_draw_buf_t drawBuf;
 static lv_color_t drawPixels[SCREEN_W * 18];
 static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;
@@ -74,6 +79,9 @@ static const char *ROUTER_CONTROL_URL = "";
 static const char *ROUTER_BEARER_TOKEN = "";
 
 static void showHome();
+static void showSpeedTest();
+static void startWebUi();
+static void handleWebActions();
 static void showWifi();
 static void showBluetooth();
 static void showClock();
@@ -134,6 +142,24 @@ static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb,
   lv_obj_center(l);
   return b;
 }
+
+static const char WEB_UI[] PROGMEM = R"DIYHTML(
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DIY Phone</title><style>
+body{margin:0;background:#eef1f8;color:#17213a;font:15px system-ui}header{background:linear-gradient(110deg,#3985ee,#5aa9e9);color:white;padding:18px}main{padding:18px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.card{background:white;border-radius:14px;padding:16px;box-shadow:0 3px 12px #1b315015}.big{font-size:25px;font-weight:700}.muted{color:#71809a;font-size:13px}button{border:0;background:#3478f6;color:white;border-radius:9px;padding:11px;margin:4px}input{width:100%}.address{background:#dceaff;padding:14px;border-radius:12px;margin-bottom:14px}
+</style></head><body><header><b>▣ DIY PHONE · WEB UI</b><span style="float:right" id="wifi">Loading…</span></header><main><h1>Dashboard</h1><div class="address">OPEN ON YOUR LOCAL WI-FI · <b id="url">http://…:80</b><div class="muted">No login · same Wi-Fi network only</div></div><div class="grid">
+<div class="card"><h3>Device</h3><div class="big">Online</div><span class="muted">ESP32 CYD</span></div>
+<div class="card"><h3>Free Memory</h3><div class="big" id="heap">—</div><span class="muted">Heap available</span></div>
+<div class="card"><h3>Wi-Fi Signal</h3><div class="big" id="rssi">—</div><span class="muted" id="ssid">—</span></div>
+<div class="card"><h3>Uptime</h3><div class="big" id="uptime">—</div></div>
+<div class="card"><h3>Network / Web UI</h3><div class="muted">IP address</div><b id="ip">—</b><p>Port <b>80</b></p></div>
+<div class="card"><h3>Internet Speed Test</h3><p>Ping <b id="ping">—</b> · Download <b id="down">—</b> · Upload <b id="up">—</b></p><button onclick="speed()">Run Test</button><p class="muted" id="msg">Browser test via Cloudflare endpoints.</p></div>
+<div class="card"><h3>Quick Controls</h3><button onclick="ctl('home')">Home</button><button onclick="ctl('wifi')">Wi-Fi</button><button onclick="ctl('bluetooth')">Bluetooth</button><button onclick="ctl('clock')">Clock</button><button onclick="ctl('companion')">Car Companion</button><button onclick="ctl('weather')">Weather</button><button onclick="ctl('monitor')">System Monitor</button></div>
+<div class="card"><h3>Display Brightness</h3><input type="range" min="20" max="255" value="220" onchange="ctl('brightness',this.value)"></div>
+</div></main><script>
+async function refresh(){try{let d=await(await fetch('/api/status')).json();url.textContent='http://'+d.ip+':80';ip.textContent=d.ip;heap.textContent=d.heap+' KB';rssi.textContent=d.rssi+' dBm';ssid.textContent=d.ssid||'Offline';uptime.textContent=d.uptime;wifi.textContent=d.wifi?'Wi-Fi connected':'Wi-Fi offline'}catch(e){wifi.textContent='Offline'}}async function ctl(a,v){await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+a+'&value='+(v||'')})}
+async function speed(){msg.textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});ping.textContent=Math.round(performance.now()-t)+' ms';let n=4000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();down.textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(700000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});up.textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';msg.textContent='Test complete.'}catch(e){msg.textContent='Could not reach speed test server.'}}refresh();setInterval(refresh,3000);
+</script></body></html>
+)DIYHTML";
 
 static void setBlackStyle(lv_obj_t *obj) {
   lv_obj_set_style_bg_color(obj, lv_color_hex(0x000000), 0);
@@ -420,6 +446,7 @@ static void showControlCenter() {
 static void showSystemMonitor() {
   clearBody();
   makeLabel(body, "System monitor", 20);
+  if(WiFi.isConnected()){String web="Web UI: "+WiFi.localIP().toString()+":80";makeLabel(body,web.c_str(),12,GREEN);}
   char line[80];
   snprintf(line, sizeof(line), "Free heap: %u KB", ESP.getFreeHeap() / 1024);
   makeLabel(body, line, 14, GREEN);
@@ -505,6 +532,8 @@ static void weatherSearchEvent(lv_event_t *e) {
   if (!city.length()) return;
   clearBody();
   makeLabel(body, "Searching location...", 18);
+  if(WiFi.isConnected()){if(!webUiStarted)startWebUi();webServer.handleClient();}
+  handleWebActions();
   lv_timer_handler();
 
   WiFiClientSecure client;
@@ -846,6 +875,41 @@ static void showYTMusicRemote() {
 }
 R_BOTTOM) showControlCenter();
 }
+static void startWebUi() {
+  if (webUiStarted) return;
+  webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
+  webServer.on("/api/status", HTTP_GET, [](){
+    uint32_t sec=millis()/1000;
+    String ip=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0";
+    String json="{\"ip\":\""+ip+"\",\"wifi\":"+String(WiFi.isConnected()?"true":"false")+
+      ",\"ssid\":\""+(WiFi.isConnected()?WiFi.SSID():"")+"\",\"rssi\":"+String(WiFi.isConnected()?WiFi.RSSI():0)+
+      ",\"heap\":"+String(ESP.getFreeHeap()/1024)+",\"uptime\":\""+String(sec/3600)+"h "+String((sec/60)%60)+"m\"}";
+    webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/control", HTTP_POST, [](){
+    String a=webServer.arg("action");
+    if(a=="brightness") webBrightness=constrain(webServer.arg("value").toInt(),20,255);
+    else if(a=="home") webAction=1; else if(a=="wifi") webAction=2;
+    else if(a=="bluetooth") webAction=3; else if(a=="clock") webAction=4;
+    else if(a=="companion") webAction=5; else if(a=="weather") webAction=6;
+    else if(a=="monitor") webAction=7;
+    webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.begin(); webUiStarted=true;
+  Serial.printf("DIY Phone Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
+}
+static void handleWebActions(){
+  if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);prefs.begin("diy-phone",false);prefs.putUChar("bright",backlightLevel);prefs.end();}
+  int a=webAction;webAction=0;
+  switch(a){case 1:showHome();break;case 2:showWifi();break;case 3:showBluetooth();break;case 4:showClock();break;case 5:showCompanion();break;case 6:showWeather();break;case 7:showSystemMonitor();break;}
+}
+static void showSpeedTest(){
+  clearBody();makeLabel(body,"Internet Speed Test",19);
+  makeLabel(body,"Open the hosted Web UI on your phone to run the browser-based internet test.",12,DIM);
+  String address=WiFi.isConnected()?"http://"+WiFi.localIP().toString()+":80":"Connect Wi-Fi first";
+  makeLabel(body,address.c_str(),13,GREEN);
+  makeButton(body,"Back",[](lv_event_t*){showAppLauncher();},nullptr,90,30);
+}
 static void showAppLauncher() {
   clearBody();
   makeLabel(body, "Apps", 19);
@@ -858,6 +922,7 @@ static void showAppLauncher() {
   makeButton(body,"Monitor",[](lv_event_t *){showSystemMonitor();},nullptr,72,38);
   makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
   makeButton(body,"YT Music",[](lv_event_t *){showYTMusicRemote();},nullptr,90,38);
+  makeButton(body,"Speed Test",[](lv_event_t *){showSpeedTest();},nullptr,95,38);
   makeButton(body,"Home face",[](lv_event_t *){showHome();},nullptr,100,28);
 }
 static void showHome() {
@@ -957,6 +1022,7 @@ void setup() {
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   setenv("TZ", "ICT-7", 1); tzset();
   makeShell();
+  startWebUi();
   showHome();
   ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
   prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true); prefs.end();
