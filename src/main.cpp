@@ -2,6 +2,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <HTTPClient.h>
+#include <ArduinoJson.h>
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <time.h>
@@ -27,6 +28,13 @@ static lv_disp_draw_buf_t drawBuf;
 static lv_color_t drawPixels[SCREEN_W * 18];
 static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;
 static lv_obj_t *clockExtraLabel = nullptr;
+static lv_obj_t *githubHomeLabel = nullptr;
+static bool githubWidgetEnabled = true;
+static char githubBuildLine[72] = "GITHUB · WAITING FOR WI-FI";
+static char githubBuildDetail[112] = "Waiting for first GitHub refresh";
+static char githubCommitLines[5][92] = {{0}};
+static uint8_t githubCommitCount = 0;
+static portMUX_TYPE githubMux = portMUX_INITIALIZER_UNLOCKED;
 static lv_obj_t *keyboard = nullptr;
 static String selectedSsid;
 static bool btEnabled = false;
@@ -80,6 +88,8 @@ static const char *ROUTER_BEARER_TOKEN = "";
 
 static void showHome();
 static void showSpeedTest();
+static void showGithubLive();
+static void githubPollTask(void *);
 static void startWebUi();
 static void handleWebActions();
 static void showWifi();
@@ -170,6 +180,7 @@ static void setBlackStyle(lv_obj_t *obj) {
 static void clearBody() {
   if (keyboard) { lv_obj_del(keyboard); keyboard = nullptr; }
   if (body) lv_obj_del(body);
+  githubHomeLabel = nullptr;
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
@@ -826,8 +837,20 @@ static void showFacePicker() {
 }
 static void showWidgetCustomizer(uint8_t widget) {
   clearBody();
-  makeLabel(body, widget==0?"Clock widget":widget==1?"Weather widget":"Info widget", 18);
-  if (widget == 0) {
+  makeLabel(body, widget==0?"Clock widget":widget==1?"Weather widget":widget==3?"GitHub LIVE widget":"Info widget", 18);
+  if (widget == 3) {
+    makeLabel(body, "Show recent commits and Actions status on your modular clock face.", 11, DIM);
+    makeButton(body, githubWidgetEnabled ? "Hide GitHub widget" : "Show GitHub widget", [](lv_event_t *) {
+      githubWidgetEnabled = !githubWidgetEnabled;
+      prefs.begin("diy-phone", false); prefs.putBool("ghWidget", githubWidgetEnabled); prefs.end();
+      showHome();
+    }, nullptr, 190, 32);
+    makeButton(body, "Open GitHub LIVE details", [](lv_event_t *) { showGithubLive(); }, nullptr, 190, 32);
+    makeButton(body, "Refresh now", [](lv_event_t *) {
+      xTaskCreate(githubPollTask, "githubRefresh", 8192, nullptr, 1, nullptr);
+      makeLabel(body, "Refresh requested", 11, GREEN);
+    }, nullptr, 130, 30);
+  } else if (widget == 0) {
     makeLabel(body, "Clock style", 12, DIM);
     makeButton(body, "Digital", [](lv_event_t *) { homeClockStyle=0; showHome(); }, nullptr, 90, 30);
     makeButton(body, "Minimal", [](lv_event_t *) { homeClockStyle=1; showHome(); }, nullptr, 90, 30);
@@ -902,6 +925,131 @@ static void handleWebActions(){
   if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);prefs.begin("diy-phone",false);prefs.putUChar("bright",backlightLevel);prefs.end();}
   int a=webAction;webAction=0;
   switch(a){case 1:showHome();break;case 2:showWifi();break;case 3:showBluetooth();break;case 4:showClock();break;case 5:showCompanion();break;case 6:showWeather();break;case 7:showSystemMonitor();break;}
+}
+static bool githubGet(const String &url, String &payload) {
+  WiFiClientSecure client;
+  client.setInsecure(); // Public repository metadata only; no credentials are sent.
+  HTTPClient http;
+  http.setTimeout(7000);
+  if (!http.begin(client, url)) return false;
+  http.addHeader("Accept", "application/vnd.github+json");
+  http.addHeader("User-Agent", "DIY-Phone-CYD");
+  int code = http.GET();
+  bool ok = code == HTTP_CODE_OK;
+  if (ok) payload = http.getString();
+  http.end();
+  return ok;
+}
+static void githubPollTask(void *parameter) {
+  (void)parameter;
+  for (;;) {
+    if (WiFi.isConnected()) {
+      String commitsJson, runsJson;
+      char nextLines[5][92] = {{0}};
+      uint8_t nextCount = 0;
+      char buildLine[72] = "GITHUB · API UNAVAILABLE";
+      char buildDetail[112] = "Could not load repository status";
+      if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/commits?per_page=5", commitsJson)) {
+        DynamicJsonDocument commitsDoc(18000);
+        if (deserializeJson(commitsDoc, commitsJson) == DeserializationError::Ok && commitsDoc.is<JsonArray>()) {
+          for (JsonObject item : commitsDoc.as<JsonArray>()) {
+            if (nextCount >= 5) break;
+            const char *message = item["commit"]["message"] | "Commit";
+            const char *sha = item["sha"] | "";
+            String firstLine(message); int nl=firstLine.indexOf('\n'); if(nl>=0) firstLine=firstLine.substring(0,nl);
+            String line=firstLine;
+            if(strlen(sha)>=7) line += " · " + String(sha).substring(0,7);
+            strncpy(nextLines[nextCount],line.c_str(),sizeof(nextLines[nextCount])-1);
+            nextCount++;
+          }
+        }
+      }
+      if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/actions/runs?per_page=5", runsJson)) {
+        DynamicJsonDocument runsDoc(18000);
+        if (deserializeJson(runsDoc, runsJson) == DeserializationError::Ok) {
+          JsonArray runs=runsDoc["workflow_runs"].as<JsonArray>();
+          if (!runs.isNull() && runs.size()) {
+            JsonObject run=runs[0];
+            uint32_t runId=run["id"] | 0;
+            const char *status=run["status"] | "unknown";
+            const char *conclusion=run["conclusion"] | "";
+            const char *name=run["name"] | "Workflow";
+            String state=status;
+            String step="Waiting for job details";
+            String jobName="";
+            if (String(status)=="completed") {
+              state=String(conclusion).length()?String(conclusion):"completed";
+              step=state=="success"?"All steps passed":state=="failure"?"A workflow step failed":state;
+            } else if (runId) {
+              String jobsJson;
+              if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/actions/runs/"+String(runId)+"/jobs?per_page=20",jobsJson)) {
+                DynamicJsonDocument jobsDoc(18000);
+                if (deserializeJson(jobsDoc,jobsJson)==DeserializationError::Ok) {
+                  JsonArray jobs=jobsDoc["jobs"].as<JsonArray>();
+                  for(JsonObject job:jobs) {
+                    const char *jobStatus=job["status"] | "";
+                    const char *jobConclusion=job["conclusion"] | "";
+                    if(String(jobStatus)=="in_progress") {
+                      jobName=job["name"] | "Build job";
+                      JsonArray steps=job["steps"].as<JsonArray>();
+                      for(JsonObject st:steps) if(String((const char *)(st["status"] | ""))=="in_progress") { step=st["name"] | "Running step"; break; }
+                      break;
+                    }
+                    if(String(jobConclusion)=="failure" && jobName.length()==0) {
+                      jobName=job["name"] | "Failed job";
+                      JsonArray steps=job["steps"].as<JsonArray>();
+                      for(JsonObject st:steps) if(String((const char *)(st["conclusion"] | ""))=="failure") { step=String("Failed: ")+(const char *)(st["name"] | "step"); break; }
+                      state="failure";
+                    }
+                  }
+                }
+              }
+            }
+            String upper=state; upper.toUpperCase();
+            String line="GITHUB · "+upper;
+            if(jobName.length()) line += " · "+jobName;
+            String detail=String(name)+" · "+step;
+            strncpy(buildLine,line.c_str(),sizeof(buildLine)-1);
+            strncpy(buildDetail,detail.c_str(),sizeof(buildDetail)-1);
+          } else {
+            strncpy(buildLine,"GITHUB · NO WORKFLOWS",sizeof(buildLine)-1);
+            strncpy(buildDetail,"No GitHub Actions runs found",sizeof(buildDetail)-1);
+          }
+        }
+      }
+      portENTER_CRITICAL(&githubMux);
+      strncpy(githubBuildLine,buildLine,sizeof(githubBuildLine)-1); githubBuildLine[sizeof(githubBuildLine)-1]=0;
+      strncpy(githubBuildDetail,buildDetail,sizeof(githubBuildDetail)-1); githubBuildDetail[sizeof(githubBuildDetail)-1]=0;
+      githubCommitCount=nextCount;
+      for(uint8_t i=0;i<5;i++){strncpy(githubCommitLines[i],nextLines[i],sizeof(githubCommitLines[i])-1);githubCommitLines[i][sizeof(githubCommitLines[i])-1]=0;}
+      portEXIT_CRITICAL(&githubMux);
+    } else {
+      portENTER_CRITICAL(&githubMux);
+      strncpy(githubBuildLine,"GITHUB · WIFI OFFLINE",sizeof(githubBuildLine)-1);
+      strncpy(githubBuildDetail,"Connect Wi-Fi to load GitHub updates",sizeof(githubBuildDetail)-1);
+      portEXIT_CRITICAL(&githubMux);
+    }
+    vTaskDelay(pdMS_TO_TICKS(120000));
+  }
+}
+static void showGithubLive() {
+  clearBody();
+  makeLabel(body,"GitHub LIVE",19);
+  char status[72],detail[112],commits[5][92]; uint8_t count;
+  portENTER_CRITICAL(&githubMux);
+  strncpy(status,githubBuildLine,sizeof(status)-1); status[sizeof(status)-1]=0;
+  strncpy(detail,githubBuildDetail,sizeof(detail)-1); detail[sizeof(detail)-1]=0;
+  count=githubCommitCount;
+  for(uint8_t i=0;i<5;i++){strncpy(commits[i],githubCommitLines[i],sizeof(commits[i])-1);commits[i][sizeof(commits[i])-1]=0;}
+  portEXIT_CRITICAL(&githubMux);
+  makeLabel(body,status,13,GREEN);
+  makeLabel(body,detail,11,DIM);
+  makeLabel(body,"Recent commits · beluuwuleo1/Diy-phone",11,0xF2D35C);
+  if(!count) makeLabel(body,"Waiting for commit data...",10,DIM);
+  for(uint8_t i=0;i<count;i++) makeLabel(body,commits[i],10,WHITE);
+  makeButton(body,"Refresh",[](lv_event_t *){xTaskCreate(githubPollTask,"githubRefresh",8192,nullptr,1,nullptr);},nullptr,90,28);
+  makeButton(body,"Open GitHub",[](lv_event_t *){ /* Opened from the browser dashboard instead. */ makeLabel(body,"Visit github.com/beluuwuleo1/Diy-phone",10,DIM); },nullptr,110,28);
+  makeButton(body,"Back",[](lv_event_t *){showHome();},nullptr,75,28);
 }
 static void showSpeedTest(){
   clearBody();makeLabel(body,"Internet Speed Test",19);
@@ -982,11 +1130,25 @@ static void showHome() {
     lv_obj_t *d=makeLabel(body,dateBuf,12,DIM); lv_obj_align(d,LV_ALIGN_CENTER,0,27);
     lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
   }
+  if (homeFace==0 && githubWidgetEnabled) {
+    githubHomeLabel=makeLabel(body,githubBuildLine,9,0x8EE0BD);
+    lv_obj_set_pos(githubHomeLabel,176,198);
+    lv_obj_set_width(githubHomeLabel,136);
+    lv_label_set_long_mode(githubHomeLabel,LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(githubHomeLabel,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(githubHomeLabel,[](lv_event_t *){showGithubLive();},LV_EVENT_CLICKED,nullptr);
+    lv_obj_add_event_cb(githubHomeLabel,[](lv_event_t *){showWidgetCustomizer(3);},LV_EVENT_LONG_PRESSED,nullptr);
+  }
   lv_obj_t *hint=makeLabel(body,"← faces   hold: customize   ↑ apps   ↓ controls",9,DIM);
   lv_obj_align(hint,LV_ALIGN_BOTTOM_MID,0,-2);
 }
 static void appTick(lv_timer_t *) {
   setStatus();
+  if (githubHomeLabel) {
+    char line[72];
+    portENTER_CRITICAL(&githubMux); strncpy(line,githubBuildLine,sizeof(line)-1); line[sizeof(line)-1]=0; portEXIT_CRITICAL(&githubMux);
+    lv_label_set_text(githubHomeLabel,line);
+  }
   if (clockExtraLabel) {
     char line[40];
     if (stopwatchRunning) {
@@ -1016,7 +1178,7 @@ void setup() {
   disp.hor_res = SCREEN_W; disp.ver_res = SCREEN_H; disp.flush_cb = flushDisplay; disp.draw_buf = &drawBuf;
   lv_disp_drv_register(&disp);
   static lv_indev_drv_t indev; lv_indev_drv_init(&indev); indev.type = LV_INDEV_TYPE_POINTER; indev.read_cb = readTouch; lv_indev_drv_register(&indev);
-  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); homeFace=prefs.getUChar("homeFace",0); homeFaceColor=prefs.getUInt("faceColor",0xEAF3FF); weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018); prefs.end();
+  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); homeFace=prefs.getUChar("homeFace",0); homeFaceColor=prefs.getUInt("faceColor",0xEAF3FF); githubWidgetEnabled=prefs.getBool("ghWidget",true); weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018); prefs.end();
   WiFi.mode(WIFI_STA);
   connectSavedWifi();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
@@ -1028,6 +1190,7 @@ void setup() {
   prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true); prefs.end();
   ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
+  xTaskCreate(githubPollTask, "githubPoll", 8192, nullptr, 1, nullptr);
 }
 
 void loop() {
@@ -1035,5 +1198,7 @@ void loop() {
   uint32_t now = millis();
   lv_tick_inc(now - last); last = now;
   lv_timer_handler();
+  if (webUiStarted) webServer.handleClient();
+  handleWebActions();
   delay(5);
 }
