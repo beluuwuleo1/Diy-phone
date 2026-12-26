@@ -1056,26 +1056,26 @@ static void aiSendEvent(lv_event_t *event) {
 
 static void showAIApp() {
   clearBody();
-  makeLabel(body, "OpenRouter AI", 19);
-  makeLabel(body, aiApiKey.length() ? aiModel.c_str() : "Configure API key in Web UI", 10, aiApiKey.length() ? GREEN : 0xF2D35C);
-  aiStatusLabel = makeLabel(body, aiStatusBuffer, 10, DIM);
+  lv_obj_t *title = makeLabel(body, "OpenRouter AI", 19); lv_obj_set_pos(title, 8, 2);
+  lv_obj_t *modelLabel = makeLabel(body, aiApiKey.length() ? aiModel.c_str() : "Configure API key in Web UI", 10, aiApiKey.length() ? GREEN : 0xF2D35C); lv_obj_set_pos(modelLabel, 8, 25);
+  aiStatusLabel = makeLabel(body, aiStatusBuffer, 10, DIM); lv_obj_set_pos(aiStatusLabel, 8, 43);
   aiResponseLabel = makeLabel(body, aiAnswerBuffer, 12, WHITE);
+  lv_obj_set_pos(aiResponseLabel, 8, 61);
   lv_obj_set_width(aiResponseLabel, SCREEN_W-20);
   lv_label_set_long_mode(aiResponseLabel, LV_LABEL_LONG_WRAP);
-  lv_obj_set_height(aiResponseLabel, 82);
-  lv_obj_set_style_text_line_space(aiResponseLabel, 2, 0);
+  lv_obj_set_height(aiResponseLabel, 48);
+  lv_obj_set_style_text_line_space(aiResponseLabel, 1, 0);
   lv_obj_t *question = lv_textarea_create(body);
-  lv_obj_set_size(question, SCREEN_W-20, 38);
-  lv_obj_align(question, LV_ALIGN_TOP_MID, 0, 124);
+  lv_obj_set_size(question, SCREEN_W-104, 34);
+  lv_obj_set_pos(question, 8, 112);
   lv_textarea_set_one_line(question, true);
   lv_textarea_set_max_length(question, 500);
   lv_textarea_set_placeholder_text(question, "Ask AI…");
   keyboard = lv_keyboard_create(body);
-  lv_obj_set_size(keyboard, SCREEN_W-12, 100);
-  lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_obj_set_size(keyboard, SCREEN_W-12, 66);
+  lv_obj_set_pos(keyboard, 6, 145);
   lv_keyboard_set_textarea(keyboard, question);
-  makeButton(body, "Send", aiSendEvent, question, 72, 30);
-  makeButton(body, "Back", [](lv_event_t *) { showAppLauncher(); }, nullptr, 72, 30);
+  lv_obj_t *send = makeButton(body, "Send", aiSendEvent, question, 78, 32); lv_obj_set_pos(send, SCREEN_W-88, 112);
 }
 
 static void showYTMusicRemote() {
@@ -1134,7 +1134,7 @@ static void startWebUi() {
     webServer.send(202,"application/json","{\"ok\":true,\"message\":\"Request started\"}");
   });
   webServer.on("/api/ai/status", HTTP_GET, [](){
-    DynamicJsonDocument doc(1600); char answer[1200], status[96];
+    DynamicJsonDocument doc(3072); char answer[1200], status[96];
     portENTER_CRITICAL(&githubMux); strncpy(answer,aiAnswerBuffer,sizeof(answer)-1); answer[sizeof(answer)-1]=0; strncpy(status,aiStatusBuffer,sizeof(status)-1); status[sizeof(status)-1]=0; doc["busy"]=aiBusy; doc["status"]=status; doc["answer"]=answer; portEXIT_CRITICAL(&githubMux);
     String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
   });
