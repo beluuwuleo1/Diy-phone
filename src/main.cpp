@@ -72,6 +72,15 @@ static bool lastWifiState = false;
 static bool lastBleState = false;
 static char notificationItems[5][72] = {{0}};
 static uint8_t notificationCount = 0;
+static String aiApiKey = "";
+static String aiModel = "openai/gpt-4o-mini";
+static volatile bool aiBusy = false;
+static volatile bool aiResultReady = false;
+static char aiPromptBuffer[512] = {0};
+static char aiAnswerBuffer[1200] = "Configure your OpenRouter key in the Web UI, then ask something.";
+static char aiStatusBuffer[96] = "Ready";
+static lv_obj_t *aiResponseLabel = nullptr;
+static lv_obj_t *aiStatusLabel = nullptr;
 static String weatherLocation = "Bangkok";
 static double weatherLatitude = 13.7563;
 static double weatherLongitude = 100.5018;
@@ -115,6 +124,8 @@ static void showAppLauncher();
 static void homeGestureEvent(lv_event_t *e);
 static void showWidgetCustomizer(uint8_t widget);
 static void showNotifications();
+static void showAIApp();
+static void aiRequestTask(void *parameter);
 static void pushNotification(const char *message);
 static void setStatus();
 static void saveAllSettings();
@@ -211,6 +222,8 @@ static void clearBody() {
   githubHomeLabel = nullptr;
   homeClockLabel = nullptr;
   homeDateLabel = nullptr;
+  aiResponseLabel = nullptr;
+  aiStatusLabel = nullptr;
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
@@ -950,6 +963,117 @@ static void homeGestureEvent(lv_event_t *e) {
   else if (dir == LV_DIR_BOTTOM) showControlCenter();
 }
 
+static void aiRequestTask(void *parameter) {
+  char *prompt = (char *)parameter;
+  String question(prompt ? prompt : "");
+  free(prompt);
+  String key = aiApiKey;
+  String model = aiModel;
+  String answer;
+  if (!WiFi.isConnected()) {
+    answer = "Connect the CYD to Wi-Fi before using AI.";
+  } else if (!key.length()) {
+    answer = "No OpenRouter API key is saved. Open the Web UI and configure AI.";
+  } else {
+    WiFiClientSecure client;
+    client.setInsecure(); // OpenRouter HTTPS; certificate validation is not enabled in this firmware.
+    HTTPClient http;
+    http.setTimeout(25000);
+    if (http.begin(client, "https://openrouter.ai/api/v1/chat/completions")) {
+      http.addHeader("Authorization", "Bearer " + key);
+      http.addHeader("Content-Type", "application/json");
+      http.addHeader("HTTP-Referer", "https://beluuwuleo1.github.io/Diy-phone/");
+      http.addHeader("X-Title", "DIY Phone CYD");
+      DynamicJsonDocument requestDoc(2048);
+      requestDoc["model"] = model;
+      requestDoc["max_tokens"] = 350;
+      JsonArray messages = requestDoc.createNestedArray("messages");
+      JsonObject systemMessage = messages.createNestedObject();
+      systemMessage["role"] = "system";
+      systemMessage["content"] = "You are the helpful assistant built into DIY Phone. Keep answers concise and clear for a small screen.";
+      JsonObject userMessage = messages.createNestedObject();
+      userMessage["role"] = "user";
+      userMessage["content"] = question;
+      String requestBody;
+      serializeJson(requestDoc, requestBody);
+      int code = http.POST(requestBody);
+      String payload = http.getString();
+      if (code == HTTP_CODE_OK) {
+        DynamicJsonDocument responseDoc(12000);
+        if (deserializeJson(responseDoc, payload) == DeserializationError::Ok) {
+          const char *content = responseDoc["choices"][0]["message"]["content"] | "";
+          answer = content;
+          if (!answer.length()) answer = "The model returned an empty response.";
+        } else answer = "Could not read the OpenRouter response.";
+      } else {
+        DynamicJsonDocument errorDoc(2048);
+        String detail = "OpenRouter HTTP " + String(code);
+        if (deserializeJson(errorDoc, payload) == DeserializationError::Ok) {
+          const char *message = errorDoc["error"]["message"] | "";
+          if (message[0]) detail += ": " + String(message);
+        }
+        answer = detail;
+      }
+      http.end();
+    } else answer = "Could not start secure OpenRouter connection.";
+  }
+  portENTER_CRITICAL(&githubMux);
+  strncpy(aiAnswerBuffer, answer.c_str(), sizeof(aiAnswerBuffer)-1);
+  aiAnswerBuffer[sizeof(aiAnswerBuffer)-1] = 0;
+  strncpy(aiStatusBuffer, "Response received", sizeof(aiStatusBuffer)-1);
+  aiStatusBuffer[sizeof(aiStatusBuffer)-1] = 0;
+  aiBusy = false;
+  aiResultReady = true;
+  portEXIT_CRITICAL(&githubMux);
+  vTaskDelete(nullptr);
+}
+
+static void aiSendEvent(lv_event_t *event) {
+  lv_obj_t *textarea = (lv_obj_t *)lv_event_get_user_data(event);
+  if (aiBusy) return;
+  const char *typed = textarea ? lv_textarea_get_text(textarea) : "";
+  if (!typed || !typed[0]) return;
+  char *prompt = (char *)malloc(512);
+  if (!prompt) return;
+  strncpy(prompt, typed, 511); prompt[511] = 0;
+  portENTER_CRITICAL(&githubMux);
+  strncpy(aiPromptBuffer, prompt, sizeof(aiPromptBuffer)-1);
+  aiPromptBuffer[sizeof(aiPromptBuffer)-1] = 0;
+  strncpy(aiStatusBuffer, "Thinking…", sizeof(aiStatusBuffer)-1);
+  aiStatusBuffer[sizeof(aiStatusBuffer)-1] = 0;
+  aiBusy = true; aiResultReady = false;
+  portEXIT_CRITICAL(&githubMux);
+  if (xTaskCreate(aiRequestTask, "openrouterAI", 8192, prompt, 1, nullptr) != pdPASS) {
+    free(prompt);
+    aiBusy = false;
+    strncpy(aiStatusBuffer, "Could not start AI task", sizeof(aiStatusBuffer)-1);
+  }
+}
+
+static void showAIApp() {
+  clearBody();
+  makeLabel(body, "OpenRouter AI", 19);
+  makeLabel(body, aiApiKey.length() ? aiModel.c_str() : "Configure API key in Web UI", 10, aiApiKey.length() ? GREEN : 0xF2D35C);
+  aiStatusLabel = makeLabel(body, aiStatusBuffer, 10, DIM);
+  aiResponseLabel = makeLabel(body, aiAnswerBuffer, 12, WHITE);
+  lv_obj_set_width(aiResponseLabel, SCREEN_W-20);
+  lv_label_set_long_mode(aiResponseLabel, LV_LABEL_LONG_WRAP);
+  lv_obj_set_height(aiResponseLabel, 82);
+  lv_obj_set_style_text_line_space(aiResponseLabel, 2, 0);
+  lv_obj_t *question = lv_textarea_create(body);
+  lv_obj_set_size(question, SCREEN_W-20, 38);
+  lv_obj_align(question, LV_ALIGN_TOP_MID, 0, 124);
+  lv_textarea_set_one_line(question, true);
+  lv_textarea_set_max_length(question, 500);
+  lv_textarea_set_placeholder_text(question, "Ask AI…");
+  keyboard = lv_keyboard_create(body);
+  lv_obj_set_size(keyboard, SCREEN_W-12, 100);
+  lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+  lv_keyboard_set_textarea(keyboard, question);
+  makeButton(body, "Send", aiSendEvent, question, 72, 30);
+  makeButton(body, "Back", [](lv_event_t *) { showAppLauncher(); }, nullptr, 72, 30);
+}
+
 static void showYTMusicRemote() {
   clearBody();
   makeLabel(body, "YT Music Remote", 19);
@@ -972,6 +1096,18 @@ static void showYTMusicRemote() {
 static void startWebUi() {
   if (webUiStarted) return;
   webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
+  webServer.on("/api/ai/config", HTTP_GET, [](){
+    DynamicJsonDocument doc(256); doc["enabled"] = aiApiKey.length() > 0; doc["model"] = aiModel;
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/ai/config", HTTP_POST, [](){
+    String key = webServer.arg("apiKey"); String model = webServer.arg("model"); model.trim();
+    if (webServer.arg("clear") == "1") aiApiKey = "";
+    else if (key.length()) { if (key.length() > 256) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"API key too long\"}"); return; } aiApiKey = key; }
+    if (model.length()) { if (model.length() > 100 || model.indexOf(' ') >= 0) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Invalid model ID\"}"); return; } aiModel = model; }
+    prefs.begin("diy-phone",false); prefs.putString("aiKey",aiApiKey); prefs.putString("aiModel",aiModel); prefs.end();
+    webServer.send(200,"application/json","{\"ok\":true,\"enabled\":" + String(aiApiKey.length() ? "true" : "false") + "}");
+  });
   webServer.on("/api/status", HTTP_GET, [](){
     DynamicJsonDocument d(1024);
     d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0"; d["wifi"]=WiFi.isConnected();
@@ -981,6 +1117,22 @@ static void startWebUi() {
     d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
     d["widgetMode"]=homeWidgetMode; d["ghWidget"]=githubWidgetEnabled;
     String json; serializeJson(d,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/ai/chat", HTTP_POST, [](){
+    if (!aiApiKey.length()) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Configure OpenRouter in Web UI first\"}"); return; }
+    String question=webServer.arg("message"); question.trim();
+    if (!question.length() || question.length()>500) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Message must be 1–500 characters\"}"); return; }
+    if (aiBusy) { webServer.send(409,"application/json","{\"ok\":false,\"message\":\"AI is busy\"}"); return; }
+    char *prompt=(char*)malloc(512); if(!prompt){webServer.send(503,"application/json","{\"ok\":false}");return;}
+    strncpy(prompt,question.c_str(),511);prompt[511]=0;
+    aiBusy=true; aiResultReady=false;
+    if(xTaskCreate(aiRequestTask,"openrouterAI",8192,prompt,1,nullptr)!=pdPASS){free(prompt);aiBusy=false;webServer.send(503,"application/json","{\"ok\":false}");return;}
+    webServer.send(202,"application/json","{\"ok\":true,\"message\":\"Request started\"}");
+  });
+  webServer.on("/api/ai/status", HTTP_GET, [](){
+    DynamicJsonDocument doc(1600); char answer[1200], status[96];
+    portENTER_CRITICAL(&githubMux); strncpy(answer,aiAnswerBuffer,sizeof(answer)-1); answer[sizeof(answer)-1]=0; strncpy(status,aiStatusBuffer,sizeof(status)-1); status[sizeof(status)-1]=0; doc["busy"]=aiBusy; doc["status"]=status; doc["answer"]=answer; portEXIT_CRITICAL(&githubMux);
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
   });
   webServer.on("/api/control", HTTP_POST, [](){
     String a=webServer.arg("action");
@@ -1322,6 +1474,7 @@ static void showAppLauncher() {
   makeButton(body,"Monitor",[](lv_event_t *){showSystemMonitor();},nullptr,72,38);
   makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
   makeButton(body,"YT Music",[](lv_event_t *){showYTMusicRemote();},nullptr,90,38);
+  makeButton(body,"AI Assistant",[](lv_event_t *){showAIApp();},nullptr,110,38);
   makeButton(body,"Speed Test",[](lv_event_t *){showSpeedTest();},nullptr,95,38);
   makeButton(body,"Notifications",[](lv_event_t *){showNotifications();},nullptr,105,34);
   makeButton(body,"flipper0",[](lv_event_t *){showFlipper0();},nullptr,95,38);
@@ -1411,6 +1564,13 @@ static void appTick(lv_timer_t *) {
     if (homeClockLabel) lv_label_set_text(homeClockLabel,tb);
     if (homeDateLabel) lv_label_set_text(homeDateLabel,db);
   }
+  if (aiResultReady) {
+    char answer[1200], status[96];
+    portENTER_CRITICAL(&githubMux); strncpy(answer,aiAnswerBuffer,sizeof(answer)-1); answer[sizeof(answer)-1]=0; strncpy(status,aiStatusBuffer,sizeof(status)-1); status[sizeof(status)-1]=0; aiResultReady=false; portEXIT_CRITICAL(&githubMux);
+    if (aiResponseLabel) lv_label_set_text(aiResponseLabel,answer);
+    if (aiStatusLabel) lv_label_set_text(aiStatusLabel,status);
+  }
+  if (aiBusy && aiStatusLabel) lv_label_set_text(aiStatusLabel,"Thinking…");
   if (githubHomeLabel) {
     char line[72];
     portENTER_CRITICAL(&githubMux); strncpy(line,githubBuildLine,sizeof(line)-1); line[sizeof(line)-1]=0; portEXIT_CRITICAL(&githubMux);
@@ -1446,6 +1606,7 @@ void setup() {
   lv_disp_drv_register(&disp);
   static lv_indev_drv_t indev; lv_indev_drv_init(&indev); indev.type = LV_INDEV_TYPE_POINTER; indev.read_cb = readTouch; lv_indev_drv_register(&indev);
   prefs.begin("diy-phone", true);
+  aiApiKey = prefs.getString("aiKey", ""); aiModel = prefs.getString("aiModel", "openai/gpt-4o-mini");
   focusMode = prefs.getBool("focus", false);
   clockFace = prefs.getUChar("face", 0); homeFace = prefs.getUChar("homeFace", 0); homeFaceColor = prefs.getUInt("faceColor", 0xEAF3FF); githubWidgetEnabled = prefs.getBool("ghWidget", true);
   weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018);
