@@ -936,32 +936,32 @@ static void startWebUi() {
     else if(a=="home") webAction=1; else if(a=="wifi") webAction=2; else if(a=="bluetooth") webAction=3;
     else if(a=="clock") webAction=4; else if(a=="companion") webAction=5; else if(a=="weather") webAction=6;
     else if(a=="monitor") webAction=7; else if(a=="reboot") webRebootPending=true;
-    else if(a=="flipper") { webServer.send(501,"application/json","{\\"ok\\":false,\\"message\\":\\"Flipper Mode is not in this firmware build yet\\"}"); return; }
-    webServer.send(200,"application/json","{\\"ok\\":true}");
+    else if(a=="flipper") { webServer.send(501,"application/json","{\"ok\":false,\"message\":\"Flipper Mode is not in this firmware build yet\"}"); return; }
+    webServer.send(200,"application/json","{\"ok\":true}");
   });
   webServer.on("/api/settings", HTTP_POST, [](){
     if(webServer.hasArg("accent")) accentColor=strtoul(webServer.arg("accent").c_str(),nullptr,16)&0xFFFFFF;
     if(webServer.hasArg("wallpaper")) wallpaperColor=strtoul(webServer.arg("wallpaper").c_str(),nullptr,16)&0xFFFFFF;
     if(webServer.hasArg("widgetMode")) homeWidgetMode=constrain(webServer.arg("widgetMode").toInt(),0,2);
     if(webServer.hasArg("ghWidget")) githubWidgetEnabled=(webServer.arg("ghWidget")=="1");
-    saveAllSettings(); webServer.send(200,"application/json","{\\"ok\\":true}");
+    saveAllSettings(); webServer.send(200,"application/json","{\"ok\":true}");
   });
   webServer.on("/api/weather", HTTP_POST, [](){
     String city=webServer.arg("city"); city.trim();
-    if(!city.length() || !WiFi.isConnected()){webServer.send(400,"application/json","{\\"message\\":\\"Enter a city and connect Wi-Fi first\\"}");return;}
+    if(!city.length() || !WiFi.isConnected()){webServer.send(400,"application/json","{\"message\":\"Enter a city and connect Wi-Fi first\"}");return;}
     WiFiClientSecure client; client.setInsecure(); HTTPClient http;
     String url="https://geocoding-api.open-meteo.com/v1/search?name="+weatherEncode(city)+"&count=1&language=en&format=json";
-    if(!http.begin(client,url)){webServer.send(502,"application/json","{\\"message\\":\\"Geocoding unavailable\\"}");return;}
+    if(!http.begin(client,url)){webServer.send(502,"application/json","{\"message\":\"Geocoding unavailable\"}");return;}
     int code=http.GET(); String payload=code==HTTP_CODE_OK?http.getString():""; http.end();
     DynamicJsonDocument doc(4096);
-    if(deserializeJson(doc,payload) || !doc["results"].is<JsonArray>() || doc["results"].size()==0){webServer.send(404,"application/json","{\\"message\\":\\"Location not found\\"}");return;}
+    if(deserializeJson(doc,payload) || !doc["results"].is<JsonArray>() || doc["results"].size()==0){webServer.send(404,"application/json","{\"message\":\"Location not found\"}");return;}
     JsonObject hit=doc["results"][0]; weatherLatitude=hit["latitude"]|0.0; weatherLongitude=hit["longitude"]|0.0;
     weatherLocation=String((const char*)(hit["name"]|""))+(hit["country"].is<const char*>()?String(", ")+String((const char*)hit["country"]):"");
-    saveAllSettings(); webServer.send(200,"application/json","{\\"message\\":\\"Weather location saved\\"}");
+    saveAllSettings(); webServer.send(200,"application/json","{\"message\":\"Weather location saved\"}");
   });
   webServer.on("/api/wifi/scan", HTTP_POST, [](){
-    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\\"ok\\":false}");return;}
-    WiFi.scanDelete(); WiFi.scanNetworks(true,true); webServer.send(200,"application/json","{\\"ok\\":true}");
+    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\"ok\":false}");return;}
+    WiFi.scanDelete(); WiFi.scanNetworks(true,true); webServer.send(200,"application/json","{\"ok\":true}");
   });
   webServer.on("/api/wifi/results", HTTP_GET, [](){
     int n=WiFi.scanComplete(); DynamicJsonDocument doc(4096); JsonArray arr=doc.createNestedArray("networks");
