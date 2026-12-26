@@ -107,6 +107,7 @@ static void showAppLauncher();
 static void homeGestureEvent(lv_event_t *e);
 static void showWidgetCustomizer(uint8_t widget);
 static void setStatus();
+static void saveAllSettings();
 static void setBlackStyle(lv_obj_t *obj);
 
 static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
@@ -1316,7 +1317,13 @@ void setup() {
   disp.hor_res = SCREEN_W; disp.ver_res = SCREEN_H; disp.flush_cb = flushDisplay; disp.draw_buf = &drawBuf;
   lv_disp_drv_register(&disp);
   static lv_indev_drv_t indev; lv_indev_drv_init(&indev); indev.type = LV_INDEV_TYPE_POINTER; indev.read_cb = readTouch; lv_indev_drv_register(&indev);
-  prefs.begin("diy-phone", true); clockFace = prefs.getUChar("face", 0); homeFace=prefs.getUChar("homeFace",0); homeFaceColor=prefs.getUInt("faceColor",0xEAF3FF); githubWidgetEnabled=prefs.getBool("ghWidget",true); weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018); prefs.end();
+  prefs.begin("diy-phone", true);
+  clockFace = prefs.getUChar("face", 0); homeFace = prefs.getUChar("homeFace", 0); homeFaceColor = prefs.getUInt("faceColor", 0xEAF3FF); githubWidgetEnabled = prefs.getBool("ghWidget", true);
+  weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018);
+  homeWidgetMode = prefs.getUChar("widgetMode", 0); homeClockStyle = prefs.getUChar("clockStyle", 0); mouseSensitivity = prefs.getInt("mouseSens", 3);
+  companionLandscape = prefs.getBool("compLand", true); wifiYield = prefs.getBool("wifiYield", false); timerDuration = prefs.getUInt("timerDur", 300); monitorVisible = prefs.getBool("monitor", false);
+  backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true);
+  prefs.end();
   WiFi.mode(WIFI_STA);
   connectSavedWifi();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
@@ -1325,15 +1332,41 @@ void setup() {
   startWebUi();
   showHome();
   ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
-  prefs.begin("diy-phone", true); backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true); prefs.end();
   ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
   xTaskCreate(githubPollTask, "githubPoll", 8192, nullptr, 1, nullptr);
 }
 
+static void saveAllSettings() {
+  // Save a complete persistent configuration snapshot to ESP32 NVS.
+  prefs.begin("diy-phone", false);
+  prefs.putUChar("face", clockFace);
+  prefs.putUChar("homeFace", homeFace);
+  prefs.putUInt("faceColor", homeFaceColor);
+  prefs.putBool("ghWidget", githubWidgetEnabled);
+  prefs.putString("weatherCity", weatherLocation);
+  prefs.putDouble("weatherLat", weatherLatitude);
+  prefs.putDouble("weatherLon", weatherLongitude);
+  prefs.putUChar("widgetMode", homeWidgetMode);
+  prefs.putUChar("clockStyle", homeClockStyle);
+  prefs.putInt("mouseSens", mouseSensitivity);
+  prefs.putBool("compLand", companionLandscape);
+  prefs.putBool("wifiYield", wifiYield);
+  prefs.putUInt("timerDur", timerDuration);
+  prefs.putBool("monitor", monitorVisible);
+  prefs.putUChar("bright", backlightLevel);
+  prefs.putUInt("accent", accentColor);
+  prefs.putUInt("wallpaper", wallpaperColor);
+  prefs.putBool("24h", use24Hour);
+  prefs.putBool("anim", animationsEnabled);
+  prefs.end();
+}
+
 void loop() {
   static uint32_t last = millis();
+  static uint32_t lastSettingsSave = 0;
   uint32_t now = millis();
+  if ((uint32_t)(now - lastSettingsSave) >= 60000UL) { saveAllSettings(); lastSettingsSave = now; }
   lv_tick_inc(now - last); last = now;
   lv_timer_handler();
   if (webUiStarted) webServer.handleClient();
