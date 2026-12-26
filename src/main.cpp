@@ -1059,6 +1059,140 @@ static void showSpeedTest(){
   makeLabel(body,address.c_str(),13,GREEN);
   makeButton(body,"Back",[](lv_event_t*){showAppLauncher();},nullptr,90,30);
 }
+
+static const char *flipperAuthName(wifi_auth_mode_t auth) {
+  switch (auth) {
+    case WIFI_AUTH_OPEN: return "Open";
+    case WIFI_AUTH_WEP: return "WEP";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "WPA2 Enterprise";
+    default: return "Protected / other";
+  }
+}
+
+static void showFlipper0();
+
+static void flipperWifiScan() {
+  clearBody();
+  makeLabel(body, "flipper0 / Wi-Fi scanner", 17);
+  makeLabel(body, "Scanning nearby access points...", 11, DIM);
+  lv_timer_handler();
+  int count = WiFi.scanNetworks(false, true);
+  clearBody();
+  makeLabel(body, "Wi-Fi Scanner + Analyzer", 17);
+  if (count <= 0) {
+    makeLabel(body, count == 0 ? "No networks found." : "Scan failed.", 12, DIM);
+  } else {
+    for (int i = 0; i < count; ++i) {
+      String ssid = WiFi.SSID(i);
+      if (!ssid.length()) ssid = "(hidden network)";
+      String line = ssid + "  " + String(WiFi.RSSI(i)) + "dBm";
+      line += "  CH " + String(WiFi.channel(i));
+      line += "  " + String(flipperAuthName(WiFi.encryptionType(i)));
+      makeLabel(body, line.c_str(), 10, WiFi.RSSI(i) > -65 ? GREEN : DIM);
+    }
+    makeLabel(body, "Signal guide: closer to 0 dBm = stronger.", 10, DIM);
+  }
+  WiFi.scanDelete();
+  makeButton(body, "Rescan", [](lv_event_t *) { flipperWifiScan(); }, nullptr, 90, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void flipperNetworkInfo() {
+  clearBody();
+  makeLabel(body, "Wi-Fi Network Info", 18);
+  if (!WiFi.isConnected()) {
+    makeLabel(body, "Not connected to Wi-Fi.", 12, DIM);
+  } else {
+    String line = "SSID: " + WiFi.SSID(); makeLabel(body, line.c_str(), 12);
+    line = "IP: " + WiFi.localIP().toString(); makeLabel(body, line.c_str(), 12, GREEN);
+    line = "Gateway: " + WiFi.gatewayIP().toString(); makeLabel(body, line.c_str(), 12);
+    line = "DNS 1: " + WiFi.dnsIP(0).toString(); makeLabel(body, line.c_str(), 12);
+    line = "DNS 2: " + WiFi.dnsIP(1).toString(); makeLabel(body, line.c_str(), 12);
+    line = "Signal: " + String(WiFi.RSSI()) + " dBm"; makeLabel(body, line.c_str(), 12);
+  }
+  makeButton(body, "Refresh", [](lv_event_t *) { flipperNetworkInfo(); }, nullptr, 90, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void flipperEvilTwinCheck() {
+  clearBody();
+  makeLabel(body, "Duplicate AP Check", 17);
+  makeLabel(body, "Passive scan · heuristic only", 10, DIM);
+  lv_timer_handler();
+  int count = WiFi.scanNetworks(false, true);
+  if (count <= 0) {
+    makeLabel(body, "No scan results available.", 12, DIM);
+  } else {
+    bool found = false;
+    for (int i = 0; i < count; ++i) {
+      String name = WiFi.SSID(i);
+      if (!name.length()) continue;
+      for (int j = i + 1; j < count; ++j) {
+        if (name == WiFi.SSID(j)) {
+          found = true;
+          String line = "Same SSID: " + name;
+          makeLabel(body, line.c_str(), 11, 0xF2D35C);
+          line = "CH " + String(WiFi.channel(i)) + " / " + String(WiFi.channel(j));
+          makeLabel(body, line.c_str(), 10, DIM);
+          bool mismatch = WiFi.encryptionType(i) != WiFi.encryptionType(j);
+          makeLabel(body, mismatch ? "WARNING: security differs" : "Multiple APs; may be normal mesh",
+                    10, mismatch ? RED : DIM);
+        }
+      }
+    }
+    if (!found) makeLabel(body, "No duplicate SSIDs seen.", 12, GREEN);
+    makeLabel(body, "A duplicate SSID is not proof of an evil twin. Verify the BSSID and router.", 10, DIM);
+  }
+  WiFi.scanDelete();
+  makeButton(body, "Scan again", [](lv_event_t *) { flipperEvilTwinCheck(); }, nullptr, 105, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void flipperBleScan() {
+  clearBody();
+  makeLabel(body, "BLE Scanner / Explorer", 17);
+  makeLabel(body, "Scanning nearby advertisements...", 10, DIM);
+  lv_timer_handler();
+  if (!btEnabled) startHidPeripheral();
+  BLEScan *scan = BLEDevice::getScan();
+  scan->setActiveScan(true);
+  BLEScanResults results = scan->start(4, false);
+  clearBody();
+  makeLabel(body, "BLE Scanner / Explorer", 17);
+  int count = results.getCount();
+  if (!count) makeLabel(body, "No BLE devices found.", 12, DIM);
+  for (int i = 0; i < count && i < 10; ++i) {
+    BLEAdvertisedDevice d = results.getDevice(i);
+    String name = d.haveName() ? String(d.getName().c_str()) : String("(unnamed)");
+    String line = name + "  " + String(d.getRSSI()) + "dBm";
+    makeLabel(body, line.c_str(), 11, WHITE);
+    line = String(d.getAddress().toString().c_str());
+    if (d.haveServiceUUID()) line += "  UUID: " + String(d.getServiceUUID().toString().c_str());
+    else line += "  No service UUID in advertisement";
+    makeLabel(body, line.c_str(), 9, DIM);
+  }
+  scan->clearResults();
+  makeLabel(body, "Only advertised data is shown; private services may not be visible.", 9, DIM);
+  makeButton(body, "Rescan", [](lv_event_t *) { flipperBleScan(); }, nullptr, 90, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void showFlipper0() {
+  clearBody();
+  makeLabel(body, "flipper0", 22, 0x8EE0BD);
+  makeLabel(body, "Wireless diagnostics · passive tools", 11, DIM);
+  makeButton(body, "Wi-Fi Scanner + Analyzer", [](lv_event_t *) { flipperWifiScan(); }, nullptr, 205, 31);
+  makeButton(body, "Wi-Fi Network Info", [](lv_event_t *) { flipperNetworkInfo(); }, nullptr, 205, 31);
+  makeButton(body, "BLE Scanner / Explorer", [](lv_event_t *) { flipperBleScan(); }, nullptr, 205, 31);
+  makeButton(body, "Duplicate AP Detector", [](lv_event_t *) { flipperEvilTwinCheck(); }, nullptr, 205, 31);
+  makeLabel(body, "Deauth + BLE spam are not included: they disrupt other devices.", 10, 0xF2D35C);
+  makeLabel(body, "CYD has Wi-Fi + BLE built in; no extra radio module needed.", 10, DIM);
+  makeButton(body, "Back to Apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 28);
+}
+
 static void showAppLauncher() {
   clearBody();
   makeLabel(body, "Apps", 19);
@@ -1072,6 +1206,7 @@ static void showAppLauncher() {
   makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
   makeButton(body,"YT Music",[](lv_event_t *){showYTMusicRemote();},nullptr,90,38);
   makeButton(body,"Speed Test",[](lv_event_t *){showSpeedTest();},nullptr,95,38);
+  makeButton(body,"flipper0",[](lv_event_t *){showFlipper0();},nullptr,95,38);
   makeButton(body,"Home face",[](lv_event_t *){showHome();},nullptr,100,28);
 }
 static void showHome() {
