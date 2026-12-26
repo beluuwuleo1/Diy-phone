@@ -79,6 +79,7 @@ static void showBluetooth();
 static void showClock();
 static void showNetworkPause();
 static void showCompanion();
+static void showYTMusicRemote();
 static void showControlCenter();
 static void showSystemMonitor();
 static void showSettings();
@@ -824,7 +825,26 @@ static void homeGestureEvent(lv_event_t *e) {
   if (dir == LV_DIR_LEFT) { homeFace=(homeFace+1)%4; showHome(); }
   else if (dir == LV_DIR_RIGHT) { homeFace=(homeFace+3)%4; showHome(); }
   else if (dir == LV_DIR_TOP) showAppLauncher();
-  else if (dir == LV_DIR_BOTTOM) showControlCenter();
+  else if (dir == LV_DI
+static void showYTMusicRemote() {
+  clearBody();
+  makeLabel(body, "YT Music Remote", 19);
+  makeLabel(body, bleConnected ? "Phone connected via Companion" : "Connect phone in Bluetooth / Companion", 11, bleConnected ? GREEN : DIM);
+  makeLabel(body, "Playback controls", 12, DIM);
+  makeButton(body, "|◀ Previous", mediaButton, (void *)0x00B6, 145, 34);
+  makeButton(body, "▶ / Ⅱ  Play / Pause", mediaButton, (void *)0x00CD, 170, 38);
+  makeButton(body, "Next ▶|", mediaButton, (void *)0x00B5, 145, 34);
+  makeLabel(body, "Volume", 12, DIM);
+  makeButton(body, "Volume +", mediaButton, (void *)0x00E9, 100, 30);
+  makeButton(body, "Volume -", mediaButton, (void *)0x00EA, 100, 30);
+  makeButton(body, "Mute", mediaButton, (void *)0x00E2, 80, 30);
+  makeLabel(body, "Open YouTube Music on your phone first.", 10, DIM);
+  makeLabel(body, "Pair your Bluetooth speaker with your PHONE.", 10, 0xF2D35C);
+  makeLabel(body, "Ad-free playback requires YouTube Premium.", 10, DIM);
+  makeButton(body, "Open Companion", [](lv_event_t *) { showCompanion(); }, nullptr, 145, 30);
+  makeButton(body, "Back to Apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 28);
+}
+R_BOTTOM) showControlCenter();
 }
 static void showAppLauncher() {
   clearBody();
@@ -837,6 +857,7 @@ static void showAppLauncher() {
   makeButton(body,"Weather",[](lv_event_t *){showWeather();},nullptr,72,38);
   makeButton(body,"Monitor",[](lv_event_t *){showSystemMonitor();},nullptr,72,38);
   makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
+  makeButton(body,"YT Music",[](lv_event_t *){showYTMusicRemote();},nullptr,90,38);
   makeButton(body,"Home face",[](lv_event_t *){showHome();},nullptr,100,28);
 }
 static void showHome() {
