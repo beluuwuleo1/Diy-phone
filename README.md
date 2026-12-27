@@ -143,6 +143,17 @@ Pair the CYD from the Bluetooth settings on the host device. This firmware is a 
 
 Some screens are prototypes or depend on external services and configuration. Their presence in the interface does not mean every external integration is ready to use.
 
+## Persistent settings and backups
+
+The firmware stores device configuration in the ESP32's non-volatile Preferences (NVS), so supported settings survive power loss and restarts. This includes display orientation, brightness, appearance colors, clock and home-screen choices, weather location, widget visibility, Focus mode, and other configuration values. The firmware also periodically writes a configuration snapshot as a fallback; individual controls save immediately where implemented.
+
+Open the companion Web UI and choose **Backup** to:
+
+- **Export backup** — download a `diy-phone-backup-YYYY-MM-DD.json` file containing the supported settings.
+- **Choose backup file** — select a previously exported JSON backup and import it. The device validates the format/version, saves the supported values, and restarts to apply them.
+
+For privacy, backup files deliberately exclude Wi-Fi passwords and AI API keys. Those secrets remain in the device's local NVS and must be configured again on a replacement/reset device. Backups are for settings, not firmware, installed apps, notifications, or runtime data.
+
 ## Screen orientation
 
 The orientation setting is in **Quick Controls → Screen: Normal / Screen: Upside down**.
@@ -163,6 +174,7 @@ The companion UI includes:
 - **Dashboard** — device connection and control entry points.
 - **Lotus Share** — browser-to-browser file transfer using WebRTC DataChannels.
 - **Screen Mirror** — low-resolution screen preview and remote pointer input.
+- **Backup & Restore** — export a versioned JSON backup of device preferences or import one to restore them; importing restarts the device to apply the saved configuration.
 
 ### Lotus Share design
 
