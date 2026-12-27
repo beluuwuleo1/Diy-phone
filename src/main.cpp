@@ -92,7 +92,7 @@ static double weatherLongitude = 100.5018;
 // File bytes travel directly between browser peers over an encrypted WebRTC DataChannel.
 static const uint8_t SHARE_PEER_CAPACITY = 6;
 static const uint8_t SHARE_SIGNAL_CAPACITY = 8;
-static const size_t SHARE_SIGNAL_DATA_CAPACITY = 2200;
+static const size_t SHARE_SIGNAL_DATA_CAPACITY = 4096;
 struct SharePeer {
   char id[25];
   char name[32];
@@ -1369,7 +1369,7 @@ static void startWebUi() {
   webServer.on("/api/share/poll", HTTP_GET, [](){
     String id = webServer.arg("id");
     if (shareFindPeer(id) < 0) { webServer.send(404, "application/json", "{\"messages\":[]}"); return; }
-    DynamicJsonDocument doc(8192); JsonArray messages = doc.createNestedArray("messages");
+    DynamicJsonDocument doc(28672); JsonArray messages = doc.createNestedArray("messages");
     for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
       if (!shareSignals[i].used || id != shareSignals[i].to) continue;
       JsonObject m = messages.createNestedObject();
