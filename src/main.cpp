@@ -24,6 +24,9 @@ static WebServer webServer(80);
 static bool webUiStarted = false;
 static uint32_t remotePairPin = 0;
 static uint32_t remoteSessionToken = 0;
+static uint32_t remoteSessionAt = 0;
+static uint8_t remotePairFailures = 0;
+static uint32_t remotePairLockedUntil = 0;
 static bool remoteSessionActive = false;
 static uint8_t *mirrorFrame = nullptr;
 static const uint16_t MIRROR_W = 160, MIRROR_H = 120;
@@ -312,7 +315,8 @@ async function remotePair(){try{const pin=$('remotePin').value.trim();const d=aw
 async function remoteFetchFrame(){if(!remoteToken||remoteBusy)return;remoteBusy=true;try{const r=await fetch('/api/remote/frame?token='+encodeURIComponent(remoteToken),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length!==160*120)throw Error('Invalid frame size');const ctx=$('remoteCanvas').getContext('2d');const img=ctx.createImageData(160,120);for(let i=0,j=0;i<bytes.length;i++,j+=4){const p=bytes[i];img.data[j]=((p>>5)&7)*255/7;img.data[j+1]=((p>>2)&7)*255/7;img.data[j+2]=(p&3)*255/3;img.data[j+3]=255}ctx.putImageData(img,0,0);remoteFrames++;const now=performance.now();if(now-remoteLastFps>=1000){$('remoteFps').textContent=remoteFrames+' frames/s';remoteFrames=0;remoteLastFps=now}}catch(e){remoteStatus('Mirror paused: '+e.message)}finally{remoteBusy=false}}
 async function remoteInput(e,down){if(!remoteToken)return;const r=$('remoteCanvas').getBoundingClientRect();const x=Math.max(0,Math.min(319,Math.round((e.clientX-r.left)/r.width*320)));const y=Math.max(0,Math.min(239,Math.round((e.clientY-r.top)/r.height*240)));try{await fetch('/api/remote/input',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:remoteToken,x,y,down:down?'1':'0'})})}catch(e){}}
 const remoteCanvas=$('remoteCanvas');remoteCanvas.addEventListener('pointerdown',e=>{e.preventDefault();remoteCanvas.setPointerCapture(e.pointerId);remoteInput(e,true)});remoteCanvas.addEventListener('pointermove',e=>{if(e.buttons)remoteInput(e,true)});remoteCanvas.addEventListener('pointerup',e=>remoteInput(e,false));remoteCanvas.addEventListener('pointercancel',e=>remoteInput(e,false));
-function remoteDisconnect(){if(remoteFrameTimer)clearInterval(remoteFrameTimer);remoteFrameTimer=0;remoteToken='';$('remoteFps').textContent='Not connected';remoteStatus('Remote session disconnected.')}
+async function remoteDisconnect(){if(remoteFrameTimer)clearInterval(remoteFrameTimer);remoteFrameTimer=0;const old=remoteToken;remoteToken='';if(old){try{await fetch('/api/remote/disconnect',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:old})})}catch(e){}}$('remoteFps').textContent='Not connected';remoteStatus('Remote session disconnected.')}
+window.addEventListener('beforeunload',()=>{if(remoteToken)navigator.sendBeacon('/api/remote/disconnect',new URLSearchParams({token:remoteToken}))});
 
 async function api(path,opts){let r=await fetch(path,opts||{});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 async function ctl(action,value=''){try{await api('/api/control',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+encodeURIComponent(action)+'&value='+encodeURIComponent(value)})}catch(e){alert('Command failed: '+e)}}
@@ -1254,16 +1258,23 @@ static void startWebUi() {
   webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
   webServer.on("/api/remote/pair", HTTP_POST, [](){
     String pin = webServer.arg("pin");
-    if (!remotePairPin || pin != String(remotePairPin)) { webServer.send(403,"application/json","{\"ok\":false,\"message\":\"Pairing code incorrect\"}"); return; }
+    if ((int32_t)(millis() - remotePairLockedUntil) < 0) { webServer.send(429,"application/json","{\"ok\":false,\"message\":\"Pairing temporarily locked; try again later\"}"); return; }
+    if (!remotePairPin || pin != String(remotePairPin)) {
+      if (++remotePairFailures >= 5) { remotePairFailures = 0; remotePairLockedUntil = millis() + 60000UL; }
+      webServer.send(403,"application/json","{\"ok\":false,\"message\":\"Pairing code incorrect\"}"); return;
+    }
+    remotePairFailures = 0;
     if (!mirrorFrame) mirrorFrame = (uint8_t *)calloc(MIRROR_W * MIRROR_H, 1);
     if (!mirrorFrame) { webServer.send(503,"application/json","{\"ok\":false,\"message\":\"Not enough free RAM for screen mirror\"}"); return; }
     remoteSessionToken = esp_random(); if (!remoteSessionToken) remoteSessionToken = 1;
-    remoteSessionActive = true;
+    remoteSessionActive = true; remoteSessionAt = millis();
     DynamicJsonDocument doc(128); doc["token"] = String(remoteSessionToken, HEX);
     String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
   });
   webServer.on("/api/remote/frame", HTTP_GET, [](){
     if (!remoteSessionActive || webServer.arg("token") != String(remoteSessionToken, HEX) || !mirrorFrame) { webServer.send(403,"text/plain","Not paired"); return; }
+    if ((uint32_t)(millis() - remoteSessionAt) > 300000UL) { remoteSessionActive=false; remoteSessionToken=0; remotePointerActive=false; free(mirrorFrame); mirrorFrame=nullptr; webServer.send(403,"text/plain","Remote session expired"); return; }
+    remoteSessionAt = millis();
     WiFiClient client = webServer.client();
     client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",(unsigned)(MIRROR_W*MIRROR_H));
     client.write(mirrorFrame, MIRROR_W * MIRROR_H);
@@ -1273,12 +1284,12 @@ static void startWebUi() {
     remotePointerX = constrain(webServer.arg("x").toInt(),0,SCREEN_W-1);
     remotePointerY = constrain(webServer.arg("y").toInt(),0,SCREEN_H-1);
     remotePointerDown = webServer.arg("down") == "1";
-    remotePointerAt = millis(); remotePointerActive = remotePointerDown;
+    remotePointerAt = millis(); remotePointerActive = remotePointerDown; remoteSessionAt = millis();
     webServer.send(200,"application/json","{\"ok\":true}");
   });
   webServer.on("/api/remote/disconnect", HTTP_POST, [](){
     if (webServer.arg("token") == String(remoteSessionToken, HEX)) {
-      remoteSessionActive = false; remoteSessionToken = 0; remotePointerActive = false;
+      remoteSessionActive = false; remoteSessionToken = 0; remoteSessionAt = 0; remotePointerActive = false;
       if (mirrorFrame) { free(mirrorFrame); mirrorFrame = nullptr; }
     }
     webServer.send(200,"application/json","{\"ok\":true}");
