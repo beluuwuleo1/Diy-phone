@@ -1,0 +1,28 @@
+name: Firmware build validation
+
+on:
+  push:
+    branches:
+      - "optimize/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+      - name: Build ILI9341 firmware
+        run: pio run -e cyd_ili9341
+      - name: Build ST7789 firmware
+        run: pio run -e cyd_st7789
