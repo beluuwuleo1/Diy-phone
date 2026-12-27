@@ -1,0 +1,121 @@
+name: Android flasher APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "settings.gradle"
+      - "build.gradle"
+      - "gradle.properties"
+      - "platformio.ini"
+      - "src/**"
+      - "include/**"
+      - "partitions.csv"
+      - ".github/workflows/android-flasher.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "app/**"
+      - "settings.gradle"
+      - "build.gradle"
+      - "gradle.properties"
+      - "platformio.ini"
+      - "src/**"
+      - "include/**"
+      - "partitions.csv"
+      - ".github/workflows/android-flasher.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-flasher-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install PlatformIO
+        run: python -m pip install --upgrade platformio
+
+      - name: Build ILI9341 firmware
+        run: pio run -e cyd_ili9341
+
+      - name: Build ST7789 firmware
+        run: pio run -e cyd_st7789
+
+      - name: Bundle both firmware variants into the APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          ASSETS="app/src/main/assets/firmware"
+          mkdir -p "$ASSETS/ili9341" "$ASSETS/st7789"
+          BOOT_APP0="$(find "$HOME/.platformio/packages" -name boot_app0.bin -type f | head -n 1)"
+          test -s "$BOOT_APP0"
+          for target in ili9341 st7789; do
+            BUILD=".pio/build/cyd_${target}"
+            for image in bootloader.bin partitions.bin firmware.bin; do
+              test -s "$BUILD/$image"
+            done
+            cp "$BUILD/bootloader.bin" "$ASSETS/$target/bootloader.bin"
+            cp "$BUILD/partitions.bin" "$ASSETS/$target/partitions.bin"
+            cp "$BUILD/firmware.bin" "$ASSETS/$target/firmware.bin"
+            cp "$BOOT_APP0" "$ASSETS/$target/boot_app0.bin"
+          done
+          test -s "$ASSETS/ili9341/firmware.bin"
+          test -s "$ASSETS/st7789/firmware.bin"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Run unit tests and build signed release APK
+        run: |
+          gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk DIY-Phone-Flasher-v1.0.0.apk
+          test -s DIY-Phone-Flasher-v1.0.0.apk
+
+      - name: Upload APK build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: diy-phone-android-flasher-apk
+          path: DIY-Phone-Flasher-v1.0.0.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v1.0.0
+          target_commitish: ${{ github.sha }}
+          name: DIY Phone Android Flasher v1.0.0
+          body: |
+            First Android USB flasher release for DIY Phone CYD / ESP32.
+
+            - Includes both ILI9341 and ST7789 firmware builds.
+            - Flashes over Android USB OTG using a supported USB-to-serial bridge.
+            - Preserves the NVS settings partition; only writes the four application image regions.
+            - Minimum Android version: 6.0 (API 23).
+
+            The APK is signed with the standard Android debug signing key for this initial installable build. Physical USB bridge/device compatibility still needs testing on the target phone and CYD board.
+          files: DIY-Phone-Flasher-v1.0.0.apk
+          fail_on_unmatched_files: true
