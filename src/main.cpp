@@ -227,6 +227,7 @@ static void clearBody() {
   if (keyboard) { lv_obj_del(keyboard); keyboard = nullptr; }
   if (body) lv_obj_del(body);
   githubHomeLabel = nullptr;
+  clockExtraLabel = nullptr;
   homeClockLabel = nullptr;
   homeDateLabel = nullptr;
   aiResponseLabel = nullptr;
@@ -467,11 +468,13 @@ static void showBluetooth() {
     BLEScanResults results = scan->start(4, false);
     clearBody();
     makeLabel(body, "Nearby BLE devices", 18);
-    for (int i = 0; i < results.getCount(); ++i) {
+    const int shown = min((int)results.getCount(), 10);
+    for (int i = 0; i < shown; ++i) {
       BLEAdvertisedDevice d = results.getDevice(i);
       String row = String(d.getName().c_str()) + "  " + String(d.getAddress().toString().c_str());
       makeLabel(body, row.c_str(), 12, DIM);
     }
+    if ((int)results.getCount() > shown) makeLabel(body, "Showing first 10 devices.", 10, DIM);
     scan->clearResults();
     makeButton(body, "Back", [](lv_event_t *) { showBluetooth(); }, nullptr, 90, 32);
   }, nullptr, 190, 34);
@@ -1369,7 +1372,8 @@ static void flipperWifiScan() {
   if (count <= 0) {
     makeLabel(body, count == 0 ? "No networks found." : "Scan failed.", 12, DIM);
   } else {
-    for (int i = 0; i < count; ++i) {
+    const int shown = min(count, 20);
+    for (int i = 0; i < shown; ++i) {
       String ssid = WiFi.SSID(i);
       if (!ssid.length()) ssid = "(hidden network)";
       String line = ssid + "  " + String(WiFi.RSSI(i)) + "dBm";
@@ -1377,6 +1381,7 @@ static void flipperWifiScan() {
       line += "  " + String(flipperAuthName(WiFi.encryptionType(i)));
       makeLabel(body, line.c_str(), 10, WiFi.RSSI(i) > -65 ? GREEN : DIM);
     }
+    if (count > shown) makeLabel(body, "Showing first 20 networks.", 10, DIM);
     makeLabel(body, "Signal guide: closer to 0 dBm = stronger.", 10, DIM);
   }
   WiFi.scanDelete();
@@ -1411,10 +1416,11 @@ static void flipperEvilTwinCheck() {
     makeLabel(body, "No scan results available.", 12, DIM);
   } else {
     bool found = false;
-    for (int i = 0; i < count; ++i) {
+    const int shown = min(count, 20);
+    for (int i = 0; i < shown; ++i) {
       String name = WiFi.SSID(i);
       if (!name.length()) continue;
-      for (int j = i + 1; j < count; ++j) {
+      for (int j = i + 1; j < shown; ++j) {
         if (name == WiFi.SSID(j)) {
           found = true;
           String line = "Same SSID: " + name;
@@ -1428,6 +1434,7 @@ static void flipperEvilTwinCheck() {
       }
     }
     if (!found) makeLabel(body, "No duplicate SSIDs seen.", 12, GREEN);
+    if (count > shown) makeLabel(body, "Analysis limited to first 20 networks.", 10, DIM);
     makeLabel(body, "A duplicate SSID is not proof of an evil twin. Verify the BSSID and router.", 10, DIM);
   }
   WiFi.scanDelete();
