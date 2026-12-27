@@ -26,7 +26,8 @@ static volatile int webAction = 0;
 static volatile bool webRebootPending = false;
 static volatile int webBrightness = -1;
 static lv_disp_draw_buf_t drawBuf;
-static lv_color_t drawPixels[SCREEN_W * 18];
+// A 12-row partial buffer leaves more internal DRAM for Wi-Fi, BLE and LVGL objects.
+static lv_color_t drawPixels[SCREEN_W * 12];
 static lv_obj_t *root, *body, *statusTime, *statusWifi, *statusBt;
 static lv_obj_t *clockExtraLabel = nullptr;
 static lv_obj_t *homeClockLabel = nullptr;
@@ -40,6 +41,8 @@ static uint8_t githubCommitCount = 0;
 static portMUX_TYPE githubMux = portMUX_INITIALIZER_UNLOCKED;
 static lv_obj_t *keyboard = nullptr;
 static String selectedSsid;
+static char wifiSsidItems[20][33] = {{0}};
+static volatile bool githubRefreshRequested = false;
 static bool btEnabled = false;
 static bool wifiScanPending = false;
 static bool bleConnected = false;
@@ -354,11 +357,13 @@ static void showWifi() {
   int n = WiFi.scanComplete();
   if (n == WIFI_SCAN_RUNNING || n == WIFI_SCAN_FAILED) return;
   if (n >= 0) {
-    for (int i = 0; i < n; ++i) {
+    // Bound the result list and reuse fixed storage; repeated scans cannot leak strdup() buffers.
+    const int shown = min(n, 20);
+    for (int i = 0; i < shown; ++i) {
       String ssid = WiFi.SSID(i);
+      strlcpy(wifiSsidItems[i], ssid.c_str(), sizeof(wifiSsidItems[i]));
       String row = ssid + "   " + String(WiFi.RSSI(i)) + " dBm";
-      lv_obj_t *b = makeButton(body, row.c_str(), openPassword, (void *)strdup(ssid.c_str()), SCREEN_W - 24, 34);
-      (void)b;
+      makeButton(body, row.c_str(), openPassword, wifiSsidItems[i], SCREEN_W - 24, 34);
     }
     WiFi.scanDelete();
   }
@@ -934,7 +939,7 @@ static void showWidgetCustomizer(uint8_t widget) {
     }, nullptr, 190, 32);
     makeButton(body, "Open GitHub LIVE details", [](lv_event_t *) { showGithubLive(); }, nullptr, 190, 32);
     makeButton(body, "Refresh now", [](lv_event_t *) {
-      xTaskCreate(githubPollTask, "githubRefresh", 8192, nullptr, 1, nullptr);
+      githubRefreshRequested = true;
       makeLabel(body, "Refresh requested", 11, GREEN);
     }, nullptr, 130, 30);
   } else if (widget == 0) {
@@ -1216,6 +1221,8 @@ static bool githubGet(const String &url, String &payload) {
 static void githubPollTask(void *parameter) {
   (void)parameter;
   for (;;) {
+    // Clear before doing work so a refresh requested during the poll is not lost.
+    githubRefreshRequested = false;
     if (WiFi.isConnected()) {
       String commitsJson, runsJson;
       char nextLines[5][92] = {{0}};
@@ -1303,7 +1310,11 @@ static void githubPollTask(void *parameter) {
       strncpy(githubBuildDetail,"Connect Wi-Fi to load GitHub updates",sizeof(githubBuildDetail)-1);
       portEXIT_CRITICAL(&githubMux);
     }
-    vTaskDelay(pdMS_TO_TICKS(120000));
+    // One poller only: allow an immediate manual refresh without spawning duplicate
+    // permanent 8 KB tasks, while retaining a two-minute background refresh interval.
+    for (uint16_t waited = 0; waited < 120 && !githubRefreshRequested; ++waited) {
+      vTaskDelay(pdMS_TO_TICKS(1000));
+    }
   }
 }
 static void showGithubLive() {
@@ -1322,7 +1333,7 @@ static void showGithubLive() {
   makeLabel(body,"Recent commits · beluuwuleo1/Diy-phone",11,0xF2D35C);
   if(!count) makeLabel(body,"Waiting for commit data...",10,DIM);
   for(uint8_t i=0;i<count;i++) makeLabel(body,commits[i],10,WHITE);
-  makeButton(body,"Refresh",[](lv_event_t *){xTaskCreate(githubPollTask,"githubRefresh",8192,nullptr,1,nullptr);},nullptr,90,28);
+  makeButton(body,"Refresh",[](lv_event_t *){githubRefreshRequested=true;},nullptr,90,28);
   makeButton(body,"Back",[](lv_event_t *){showHome();},nullptr,75,28);
 }
 static void showSpeedTest(){
@@ -1604,7 +1615,7 @@ void setup() {
   touchBus.begin(CYD_TOUCH_SCK, CYD_TOUCH_MISO, CYD_TOUCH_MOSI, CYD_TOUCH_CS);
   touch.begin(touchBus); touch.setRotation(SCREEN_ROTATION);
   lv_init();
-  lv_disp_draw_buf_init(&drawBuf, drawPixels, nullptr, SCREEN_W * 18);
+  lv_disp_draw_buf_init(&drawBuf, drawPixels, nullptr, SCREEN_W * 12);
   static lv_disp_drv_t disp; lv_disp_drv_init(&disp);
   disp.hor_res = SCREEN_W; disp.ver_res = SCREEN_H; disp.flush_cb = flushDisplay; disp.draw_buf = &drawBuf;
   lv_disp_drv_register(&disp);
