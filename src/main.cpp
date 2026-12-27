@@ -232,11 +232,8 @@ static void readTouch(lv_indev_drv_t *, lv_indev_data_t *data) {
   if (!touch.touched()) { data->state = LV_INDEV_STATE_REL; return; }
   TS_Point p = touch.getPoint();
   data->state = LV_INDEV_STATE_PR;
-  int touchX = constrain(map(p.x, 250, 3850, 0, SCREEN_W - 1), 0, SCREEN_W - 1);
-  int touchY = constrain(map(p.y, 250, 3850, 0, SCREEN_H - 1), 0, SCREEN_H - 1);
-  if (screenUpsideDown) { touchX = SCREEN_W - 1 - touchX; touchY = SCREEN_H - 1 - touchY; }
-  data->point.x = touchX;
-  data->point.y = touchY;
+  data->point.x = constrain(map(p.x, 250, 3850, 0, SCREEN_W - 1), 0, SCREEN_W - 1);
+  data->point.y = constrain(map(p.y, 250, 3850, 0, SCREEN_H - 1), 0, SCREEN_H - 1);
 }
 
 static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uint32_t color = WHITE) {
@@ -661,9 +658,9 @@ static void showNotifications() {
 static void setScreenUpsideDown(bool upsideDown) {
   screenUpsideDown = upsideDown;
   const uint8_t rotation = (SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4;
-  // TFT_eSPI rotates the display. XPT2046_Touchscreen has no setRotation API,
-  // so readTouch() applies the matching 180-degree coordinate transform.
+  // Rotate both the TFT and XPT2046 touch coordinate system together.
   tft.setRotation(rotation);
+  touch.setRotation(rotation);
   prefs.begin("diy-phone", false);
   prefs.putBool("screenFlip", screenUpsideDown);
   prefs.end();
