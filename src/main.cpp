@@ -22,6 +22,16 @@ static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
 static Preferences prefs;
 static WebServer webServer(80);
 static bool webUiStarted = false;
+static uint32_t remotePairPin = 0;
+static uint32_t remoteSessionToken = 0;
+static bool remoteSessionActive = false;
+static uint8_t *mirrorFrame = nullptr;
+static const uint16_t MIRROR_W = 160, MIRROR_H = 120;
+static volatile bool remotePointerDown = false;
+static volatile bool remotePointerActive = false;
+static volatile uint16_t remotePointerX = 0, remotePointerY = 0;
+static volatile uint32_t remotePointerAt = 0;
+static volatile bool githubPollRunning = false;
 static volatile int webAction = 0;
 static volatile bool webRebootPending = false;
 static volatile int webBrightness = -1;
@@ -178,6 +188,7 @@ static void homeGestureEvent(lv_event_t *e);
 static void showWidgetCustomizer(uint8_t widget);
 static void showNotifications();
 static void showAIApp();
+static void showRemoteControlCode();
 static void aiRequestTask(void *parameter);
 static void pushNotification(const char *message);
 static void setStatus();
@@ -191,10 +202,29 @@ static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t 
   tft.setAddrWindow(area->x1, area->y1, w, h);
   tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
   tft.endWrite();
+  if (mirrorFrame) {
+    for (uint32_t yy = 0; yy < h; ++yy) {
+      const int sy = area->y1 + (int)yy;
+      if ((sy & 1) || sy < 0 || sy >= SCREEN_H) continue;
+      for (uint32_t xx = 0; xx < w; ++xx) {
+        const int sx = area->x1 + (int)xx;
+        if ((sx & 1) || sx < 0 || sx >= SCREEN_W) continue;
+        const uint16_t px = colorMap[yy * w + xx].full;
+        const uint8_t r = (px >> 11) & 0x1F, g = (px >> 5) & 0x3F, b = px & 0x1F;
+        mirrorFrame[(sy / 2) * MIRROR_W + (sx / 2)] = (uint8_t)(((r >> 2) << 5) | ((g >> 3) << 2) | (b >> 3));
+      }
+    }
+  }
   lv_disp_flush_ready(disp);
 }
 
 static void readTouch(lv_indev_drv_t *, lv_indev_data_t *data) {
+  if (remotePointerActive && (uint32_t)(millis() - remotePointerAt) < 1500UL) {
+    if (remotePointerDown) { data->state = LV_INDEV_STATE_PR; data->point.x = remotePointerX; data->point.y = remotePointerY; }
+    else { data->state = LV_INDEV_STATE_REL; }
+    return;
+  }
+  remotePointerActive = false;
   if (!touch.touched()) { data->state = LV_INDEV_STATE_REL; return; }
   TS_Point p = touch.getPoint();
   data->state = LV_INDEV_STATE_PR;
@@ -234,6 +264,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 
 .share-card{grid-column:1/-1}.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.share-logo{font-size:20px;font-weight:800;letter-spacing:.2px}.share-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-tabs button{flex:1;min-width:100px}.share-panel{background:#0d1726;border:1px solid #2b405c;border-radius:12px;padding:12px;margin-top:10px}.share-peer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #263750;padding:10px 0}.share-peer:last-child{border:0}.share-progress{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin:10px 0}.share-progress>div{height:100%;width:0;background:#59d98b;transition:width .15s}.share-small{font-size:12px;color:#9aabc2;line-height:1.5}.share-state{padding:10px;border-radius:9px;background:#0b1524;border:1px solid #30435c;margin:8px 0;color:#c9d8eb}.share-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 </style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><main>
+<section class="card" id="screenRemote"><h3>📺 Screen Mirror & Control</h3><p class="muted">Live CYD screen preview with touch/mouse control. Connect directly to the CYD over your local Wi-Fi.</p><div class="row"><input id="remotePin" inputmode="numeric" maxlength="6" placeholder="6-digit code shown on CYD"><button onclick="remotePair()">Pair device</button></div><div class="muted" id="remoteStatus">Open Apps → Remote Control on the CYD to view its pairing code.</div><div style="margin-top:10px;background:#05080e;border:1px solid #30435c;border-radius:12px;overflow:hidden"><canvas id="remoteCanvas" width="160" height="120" style="width:100%;display:block;aspect-ratio:4/3;touch-action:none;image-rendering:pixelated"></canvas></div><div class="row"><button onclick="remoteDisconnect()" class="danger">Disconnect remote session</button><span class="pill" id="remoteFps">Not connected</span></div><p class="muted">The stream is 160×120 RGB332 to conserve ESP32 bandwidth and RAM. The browser scales it up. No internet relay is involved.</p></section>
 <div class="card"><b>Device dashboard</b><div class="muted">Local network control · <span id="url">http://…</span> · Port 80</div><div class="row"><span class="pill" id="bt">Bluetooth: —</span><span class="pill" id="weather">Weather: —</span></div></div><br>
 <div class="grid">
 <section class="card"><h3>Device status</h3><div class="big" id="heap">—</div><div class="muted">Free heap</div><p>Wi-Fi: <b id="ssid">—</b> · <b id="rssi">—</b></p><p>IP: <b id="ip">—</b></p><p>Uptime: <b id="uptime">—</b></p><p>Bluetooth: <b id="btDetail">—</b></p></section>
@@ -274,6 +305,15 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <p class="muted">Security note: this dashboard currently has no login. Use only on a trusted private Wi-Fi network; anyone on that network may control the device.</p>
 </main><script>
 const $=id=>document.getElementById(id);
+
+let remoteToken='',remoteFrameTimer=0,remoteBusy=false,remoteFrames=0,remoteLastFps=performance.now();
+function remoteStatus(s){$('remoteStatus').textContent=s}
+async function remotePair(){try{const pin=$('remotePin').value.trim();const d=await api('/api/remote/pair',{method:'POST',body:new URLSearchParams({pin})});remoteToken=d.token;remoteStatus('Paired. Loading live screen…');remoteFrameTimer=setInterval(remoteFetchFrame,220);remoteFetchFrame()}catch(e){remoteStatus('Pair failed: '+e.message)}}
+async function remoteFetchFrame(){if(!remoteToken||remoteBusy)return;remoteBusy=true;try{const r=await fetch('/api/remote/frame?token='+encodeURIComponent(remoteToken),{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);const bytes=new Uint8Array(await r.arrayBuffer());if(bytes.length!==160*120)throw Error('Invalid frame size');const ctx=$('remoteCanvas').getContext('2d');const img=ctx.createImageData(160,120);for(let i=0,j=0;i<bytes.length;i++,j+=4){const p=bytes[i];img.data[j]=((p>>5)&7)*255/7;img.data[j+1]=((p>>2)&7)*255/7;img.data[j+2]=(p&3)*255/3;img.data[j+3]=255}ctx.putImageData(img,0,0);remoteFrames++;const now=performance.now();if(now-remoteLastFps>=1000){$('remoteFps').textContent=remoteFrames+' frames/s';remoteFrames=0;remoteLastFps=now}}catch(e){remoteStatus('Mirror paused: '+e.message)}finally{remoteBusy=false}}
+async function remoteInput(e,down){if(!remoteToken)return;const r=$('remoteCanvas').getBoundingClientRect();const x=Math.max(0,Math.min(319,Math.round((e.clientX-r.left)/r.width*320)));const y=Math.max(0,Math.min(239,Math.round((e.clientY-r.top)/r.height*240)));try{await fetch('/api/remote/input',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({token:remoteToken,x,y,down:down?'1':'0'})})}catch(e){}}
+const remoteCanvas=$('remoteCanvas');remoteCanvas.addEventListener('pointerdown',e=>{e.preventDefault();remoteCanvas.setPointerCapture(e.pointerId);remoteInput(e,true)});remoteCanvas.addEventListener('pointermove',e=>{if(e.buttons)remoteInput(e,true)});remoteCanvas.addEventListener('pointerup',e=>remoteInput(e,false));remoteCanvas.addEventListener('pointercancel',e=>remoteInput(e,false));
+function remoteDisconnect(){if(remoteFrameTimer)clearInterval(remoteFrameTimer);remoteFrameTimer=0;remoteToken='';$('remoteFps').textContent='Not connected';remoteStatus('Remote session disconnected.')}
+
 async function api(path,opts){let r=await fetch(path,opts||{});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 async function ctl(action,value=''){try{await api('/api/control',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+encodeURIComponent(action)+'&value='+encodeURIComponent(value)})}catch(e){alert('Command failed: '+e)}}
 async function refresh(){try{let d=await api('/api/status');$('url').textContent='http://'+d.ip+':80';$('ip').textContent=d.ip;$('heap').textContent=d.heap+' KB';$('rssi').textContent=d.rssi+' dBm';$('ssid').textContent=d.ssid||'Offline';$('uptime').textContent=d.uptime;$('wifi').textContent=d.wifi?'Wi-Fi connected':'Wi-Fi offline';$('bt').textContent='Bluetooth: '+(d.bt?'ON':'OFF');$('btDetail').textContent=d.bt?(d.bleConnected?'Phone connected':'Enabled · not connected'):'Off';$('weather').textContent='Weather: '+d.city;$('bright').value=d.brightness;$('accent').value='#'+d.accent.toString(16).padStart(6,'0');$('wallpaper').value='#'+d.wallpaper.toString(16).padStart(6,'0');$('widgetMode').value=d.widgetMode;$('ghWidget').value=d.ghWidget?'1':'0';$('city').placeholder=d.city}catch(e){$('wifi').textContent='Offline'}}
@@ -1212,6 +1252,37 @@ static void showYTMusicRemote() {
 static void startWebUi() {
   if (webUiStarted) return;
   webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
+  webServer.on("/api/remote/pair", HTTP_POST, [](){
+    String pin = webServer.arg("pin");
+    if (!remotePairPin || pin != String(remotePairPin)) { webServer.send(403,"application/json","{\"ok\":false,\"message\":\"Pairing code incorrect\"}"); return; }
+    if (!mirrorFrame) mirrorFrame = (uint8_t *)calloc(MIRROR_W * MIRROR_H, 1);
+    if (!mirrorFrame) { webServer.send(503,"application/json","{\"ok\":false,\"message\":\"Not enough free RAM for screen mirror\"}"); return; }
+    remoteSessionToken = esp_random(); if (!remoteSessionToken) remoteSessionToken = 1;
+    remoteSessionActive = true;
+    DynamicJsonDocument doc(128); doc["token"] = String(remoteSessionToken, HEX);
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/remote/frame", HTTP_GET, [](){
+    if (!remoteSessionActive || webServer.arg("token") != String(remoteSessionToken, HEX) || !mirrorFrame) { webServer.send(403,"text/plain","Not paired"); return; }
+    WiFiClient client = webServer.client();
+    client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",(unsigned)(MIRROR_W*MIRROR_H));
+    client.write(mirrorFrame, MIRROR_W * MIRROR_H);
+  });
+  webServer.on("/api/remote/input", HTTP_POST, [](){
+    if (!remoteSessionActive || webServer.arg("token") != String(remoteSessionToken, HEX)) { webServer.send(403,"application/json","{\"ok\":false}"); return; }
+    remotePointerX = constrain(webServer.arg("x").toInt(),0,SCREEN_W-1);
+    remotePointerY = constrain(webServer.arg("y").toInt(),0,SCREEN_H-1);
+    remotePointerDown = webServer.arg("down") == "1";
+    remotePointerAt = millis(); remotePointerActive = remotePointerDown;
+    webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.on("/api/remote/disconnect", HTTP_POST, [](){
+    if (webServer.arg("token") == String(remoteSessionToken, HEX)) {
+      remoteSessionActive = false; remoteSessionToken = 0; remotePointerActive = false;
+      if (mirrorFrame) { free(mirrorFrame); mirrorFrame = nullptr; }
+    }
+    webServer.send(200,"application/json","{\"ok\":true}");
+  });
   webServer.on("/api/ai/config", HTTP_GET, [](){
     DynamicJsonDocument doc(256); doc["enabled"] = aiApiKey.length() > 0; doc["model"] = aiModel;
     String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
@@ -1289,6 +1360,7 @@ static void startWebUi() {
     String json;serializeJson(doc,json);webServer.send(n==WIFI_SCAN_RUNNING?202:200,"application/json",json);
   });
   webServer.on("/api/github", HTTP_GET, [](){
+    if (!githubPollRunning && WiFi.isConnected()) githubRefreshRequested = true;
     DynamicJsonDocument doc(1024); char status[72],detail[112];
     portENTER_CRITICAL(&githubMux);strncpy(status,githubBuildLine,sizeof(status)-1);status[sizeof(status)-1]=0;strncpy(detail,githubBuildDetail,sizeof(detail)-1);detail[sizeof(detail)-1]=0;
     doc["status"]=status;doc["detail"]=detail;JsonArray commits=doc.createNestedArray("commits");for(uint8_t i=0;i<githubCommitCount;i++)commits.add(githubCommitLines[i]);portEXIT_CRITICAL(&githubMux);
@@ -1407,7 +1479,6 @@ static bool githubGet(const String &url, String &payload) {
 }
 static void githubPollTask(void *parameter) {
   (void)parameter;
-  for (;;) {
     // Clear before doing work so a refresh requested during the poll is not lost.
     githubRefreshRequested = false;
     if (WiFi.isConnected()) {
@@ -1497,14 +1568,11 @@ static void githubPollTask(void *parameter) {
       strncpy(githubBuildDetail,"Connect Wi-Fi to load GitHub updates",sizeof(githubBuildDetail)-1);
       portEXIT_CRITICAL(&githubMux);
     }
-    // One poller only: allow an immediate manual refresh without spawning duplicate
-    // permanent 8 KB tasks, while retaining a two-minute background refresh interval.
-    for (uint16_t waited = 0; waited < 120 && !githubRefreshRequested; ++waited) {
-      vTaskDelay(pdMS_TO_TICKS(1000));
-    }
-  }
+    githubPollRunning = false;
+    vTaskDelete(nullptr);
 }
 static void showGithubLive() {
+  githubRefreshRequested = true;
   clearBody();
   makeLabel(body,"GitHub LIVE",19);
   char status[72],detail[112],commits[5][92]; uint8_t count;
@@ -1668,6 +1736,16 @@ static void showFlipper0() {
   makeButton(body, "Back to Apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 28);
 }
 
+static void showRemoteControlCode() {
+  clearBody();
+  char pin[8]; snprintf(pin,sizeof(pin),"%06lu",(unsigned long)remotePairPin);
+  makeLabel(body,"Remote screen pairing",18);
+  makeLabel(body,"Enter this code in the Web UI:",12,DIM);
+  makeLabel(body,pin,32,0x8EE0BD);
+  makeLabel(body,"Keep this code private. It grants live screen viewing and touch control.",10,0xF2D35C);
+  makeButton(body,"Back to Apps",[](lv_event_t *){showAppLauncher();},nullptr,120,30);
+}
+
 static void showAppLauncher() {
   clearBody();
   makeLabel(body, "Apps", 19);
@@ -1681,6 +1759,7 @@ static void showAppLauncher() {
   makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
   makeButton(body,"YT Music",[](lv_event_t *){showYTMusicRemote();},nullptr,90,38);
   makeButton(body,"AI Assistant",[](lv_event_t *){showAIApp();},nullptr,110,38);
+  makeButton(body,"Remote Control",[](lv_event_t *){showRemoteControlCode();},nullptr,125,38);
   makeButton(body,"Speed Test",[](lv_event_t *){showSpeedTest();},nullptr,95,38);
   makeButton(body,"Notifications",[](lv_event_t *){showNotifications();},nullptr,105,34);
   makeButton(body,"flipper0",[](lv_event_t *){showFlipper0();},nullptr,95,38);
@@ -1830,7 +1909,8 @@ void setup() {
   ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
   ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
-  xTaskCreate(githubPollTask, "githubPoll", 8192, nullptr, 1, nullptr);
+  remotePairPin = esp_random() % 1000000UL;
+  githubRefreshRequested = true;
 }
 
 static void saveAllSettings() {
@@ -1868,5 +1948,9 @@ void loop() {
   lv_timer_handler();
   if (webUiStarted) webServer.handleClient();
   handleWebActions();
+  if (githubRefreshRequested && !githubPollRunning && WiFi.isConnected()) {
+    githubRefreshRequested = false; githubPollRunning = true;
+    if (xTaskCreate(githubPollTask, "githubPoll", 8192, nullptr, 1, nullptr) != pdPASS) githubPollRunning = false;
+  }
   delay(5);
 }
