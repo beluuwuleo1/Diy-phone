@@ -3,6 +3,8 @@ name: Build firmware and deploy web flasher
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -92,6 +94,9 @@ jobs:
             }
           }
           JSON
+
+      - name: Validate web flasher and firmware manifest
+        run: node scripts/test-web-flasher.mjs site/index.html site/firmware/manifest.json
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
