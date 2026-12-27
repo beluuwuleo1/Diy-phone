@@ -1,0 +1,23 @@
+{
+  "version": "1.0.0",
+  "targets": {
+    "ili9341": {
+      "label": "CYD ILI9341",
+      "files": [
+        {"path":"ili9341/bootloader.bin","address":"0x1000"},
+        {"path":"ili9341/partitions.bin","address":"0x8000"},
+        {"path":"ili9341/boot_app0.bin","address":"0xe000"},
+        {"path":"ili9341/firmware.bin","address":"0x10000"}
+      ]
+    },
+    "st7789": {
+      "label": "CYD ST7789",
+      "files": [
+        {"path":"st7789/bootloader.bin","address":"0x1000"},
+        {"path":"st7789/partitions.bin","address":"0x8000"},
+        {"path":"st7789/boot_app0.bin","address":"0xe000"},
+        {"path":"st7789/firmware.bin","address":"0x10000"}
+      ]
+    }
+  }
+}
