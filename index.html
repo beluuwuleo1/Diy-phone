@@ -72,7 +72,7 @@ Waiting for action…</div>
 
  <section class="card">
   <div class="cardhead"><span class="num">i</span><h2>IMPORTANT NOTES</h2></div>
-  <p class="small">• This tool uses Web Serial and works best in desktop Chrome or Edge. Browser and Android device support varies; if the Connect button is unavailable, use a supported desktop browser.<br>• GitHub Pages must be opened over HTTPS. USB data cable required; charge-only cables won't work.<br>• Select the display build matching your exact CYD controller. A wrong display build may produce a blank or incorrect screen.<br>• Never unplug the board during flashing. Keep the device connected until the tool reports completion.<br>• Firmware is built from this repository's source by GitHub Actions. If no firmware has been published yet, wait for the first successful Pages deployment.</p>
+  <p class="small">• Desktop Chrome/Edge use native Web Serial. Android Chrome can try the WebUSB serial fallback, but it only supports compatible USB CDC-ACM adapters; many CH340/CP210x bridges may not work with this fallback.<br>• GitHub Pages must be opened over HTTPS. USB data cable required; charge-only cables won't work.<br>• Select the display build matching your exact CYD controller. A wrong display build may produce a blank or incorrect screen.<br>• Never unplug the board during flashing. Keep the device connected until the tool reports completion.<br>• Firmware is built from this repository's source by GitHub Actions. If no firmware has been published yet, wait for the first successful Pages deployment.</p>
   <p class="small"><a href="https://github.com/beluuwuleo1/Diy-phone">Source code on GitHub ↗</a></p>
  </section>
  </section>
@@ -111,7 +111,12 @@ Waiting for action…</div>
  <div class="footer">DIY PHONE • OPEN-SOURCE ESP32 PROJECT</div>
 </main>
 <script type="module">
-import { ESPLoader, Transport } from "https://esm.sh/esptool-js?bundle";
+import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.8.0?bundle";
+
+// Android Chrome usually exposes WebUSB rather than native Web Serial.
+// The polyfill supports USB CDC-ACM adapters; some vendor-specific bridges need a different transport.
+let serialApi = navigator.serial || null;
+let serialMode = serialApi ? "native Web Serial" : "unavailable";
 
 const $ = id => document.getElementById(id);
 const logEl = $("log");
@@ -131,15 +136,33 @@ function setProgress(value, text) {
   $("progressText").textContent = text;
 }
 function updateButtons() {
-  $("connect").disabled = connected || !("serial" in navigator);
+  $("connect").disabled = connected || !serialApi;
   $("disconnect").disabled = !connected;
   $("flash").disabled = !connected || !firmware || !$("confirm").checked;
 }
+async function initializeSerialApi() {
+  if (serialApi) return;
+  if (!navigator.usb) return;
+  try {
+    const polyfill = await import("https://cdn.jsdelivr.net/npm/web-serial-polyfill@1.0.15");
+    if (polyfill.serial) {
+      serialApi = polyfill.serial;
+      serialMode = "WebUSB serial compatibility";
+      log("WebUSB serial compatibility enabled. Adapter support depends on its USB interface.");
+    }
+  } catch (error) {
+    log("Could not load Android USB serial compatibility: " + error.message);
+  }
+}
+
 async function loadFirmware() {
   try {
     const response = await fetch(manifestUrl, {cache:"no-store"});
     if (!response.ok) throw new Error("Firmware manifest not published yet (" + response.status + ")");
     const manifest = await response.json();
+    if (!manifest || !manifest.targets || !manifest.targets.ili9341 || !manifest.targets.st7789) {
+      throw new Error("Firmware manifest is missing one or more display targets.");
+    }
     firmware = manifest;
     $("firmwareState").textContent = "Firmware available • " + (manifest.version || "latest") + " • " + (manifest.build || "PlatformIO");
     log("Firmware manifest loaded.");
@@ -154,15 +177,29 @@ function selectedImages() {
   const key = $("target").value;
   const item = firmware && firmware.targets && firmware.targets[key];
   if (!item || !Array.isArray(item.files)) throw new Error("No firmware images for this display target.");
+  const expected = [
+    ["bootloader.bin", 0x1000],
+    ["partitions.bin", 0x8000],
+    ["boot_app0.bin", 0xe000],
+    ["firmware.bin", 0x10000]
+  ];
+  if (item.files.length !== expected.length) throw new Error("Unexpected firmware image count. Flash cancelled.");
+  for (let i = 0; i < expected.length; i++) {
+    const file = item.files[i];
+    const expectedPath = key + "/" + expected[i][0];
+    if (!file || file.path !== expectedPath || Number(file.address) !== expected[i][1]) {
+      throw new Error("Firmware manifest address/path mismatch at image " + (i + 1) + ". Flash cancelled.");
+    }
+  }
   return item.files;
 }
 async function connectDevice() {
-  if (!navigator.serial) {
-    status("deviceStatus", "Web Serial is not available in this browser. Try desktop Chrome or Edge over HTTPS.", "err");
+  if (!serialApi) {
+    status("deviceStatus", "No compatible USB serial API is available. On Android, the WebUSB fallback only supports compatible CDC-ACM adapters; some CH340/CP210x boards may require another flasher.", "err");
     return;
   }
   try {
-    port = await navigator.serial.requestPort();
+    port = await serialApi.requestPort();
     transport = new Transport(port, true);
     loader = new ESPLoader({
       transport,
@@ -179,7 +216,7 @@ async function connectDevice() {
     log("Opening serial connection.");
     const chip = await loader.main();
     connected = true;
-    status("deviceStatus", "Connected • " + chip, "ok");
+    status("deviceStatus", "Connected • " + chip + " • " + serialMode, "ok");
     $("connect").textContent = "Connected";
     log("Detected chip: " + chip);
   } catch (e) {
@@ -217,6 +254,7 @@ async function flashDevice() {
       log("Loaded " + file.path + " • " + data.length.toLocaleString() + " bytes @ 0x" + Number(file.address).toString(16));
     }
     status("flashStatus", "Flashing in progress. Do not unplug the ESP32.");
+    const totalBytes = fileArray.reduce((sum, file) => sum + file.data.length, 0);
     const options = {
       fileArray,
       flashMode: "dio",
@@ -224,8 +262,10 @@ async function flashDevice() {
       flashSize: "4MB",
       eraseAll: false,
       compress: true,
-      reportProgress: (index, written, total) => {
-        const percent = total ? (written / total) * 100 : 0;
+      reportProgress: (index, written) => {
+        const completedBefore = fileArray.slice(0, index).reduce((sum, file) => sum + file.data.length, 0);
+        const completed = Math.min(totalBytes, completedBefore + written);
+        const percent = totalBytes ? (completed / totalBytes) * 100 : 0;
         setProgress(percent, "Writing image " + (index + 1) + "/" + fileArray.length + " • " + percent.toFixed(1) + "%");
       }
     };
@@ -263,9 +303,16 @@ $("disconnect").addEventListener("click", disconnectDevice);
 $("flash").addEventListener("click", flashDevice);
 $("confirm").addEventListener("change", updateButtons);
 $("target").addEventListener("change", () => { log("Selected target: " + $("target").value); });
-if (!("serial" in navigator)) {
-  status("deviceStatus", "Web Serial unavailable in this browser. Use desktop Chrome or Edge over HTTPS.", "err");
+if (!navigator.serial && !navigator.usb) {
+  status("deviceStatus", "This browser exposes neither Web Serial nor WebUSB. Use a compatible Chromium browser over HTTPS.", "err");
+} else if (!navigator.serial) {
+  status("deviceStatus", "Checking Android USB serial compatibility…");
 }
+initializeSerialApi().then(() => {
+  if (serialApi) status("deviceStatus", "USB ready • " + serialMode + ". Connect your CYD when prompted.", "ok");
+  else if (navigator.usb) status("deviceStatus", "WebUSB is available, but this USB serial adapter may not be supported by the fallback.", "err");
+  updateButtons();
+});
 loadFirmware();
 </script>
 </body>
