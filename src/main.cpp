@@ -88,6 +88,56 @@ static String weatherLocation = "Bangkok";
 static double weatherLatitude = 13.7563;
 static double weatherLongitude = 100.5018;
 
+// Lotus Share: the CYD is a lightweight signaling rendezvous only.
+// File bytes travel directly between browser peers over an encrypted WebRTC DataChannel.
+static const uint8_t SHARE_PEER_CAPACITY = 6;
+static const uint8_t SHARE_SIGNAL_CAPACITY = 8;
+static const size_t SHARE_SIGNAL_DATA_CAPACITY = 4096;
+struct SharePeer {
+  char id[25];
+  char name[32];
+  uint32_t lastSeen;
+  bool active;
+};
+struct ShareSignal {
+  char from[25];
+  char to[25];
+  char type[12];
+  char *data;
+  uint32_t createdAt;
+  bool used;
+};
+static SharePeer sharePeers[SHARE_PEER_CAPACITY] = {};
+static ShareSignal shareSignals[SHARE_SIGNAL_CAPACITY] = {};
+
+static bool shareValidId(const String &id) {
+  if (id.length() < 6 || id.length() > 24) return false;
+  for (size_t i = 0; i < id.length(); ++i) {
+    const char c = id[i];
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+          (c >= '0' && c <= '9') || c == '-' || c == '_')) return false;
+  }
+  return true;
+}
+static int shareFindPeer(const String &id) {
+  for (uint8_t i = 0; i < SHARE_PEER_CAPACITY; ++i)
+    if (sharePeers[i].active && id == sharePeers[i].id) return (int)i;
+  return -1;
+}
+static void shareExpirePeers() {
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < SHARE_PEER_CAPACITY; ++i) {
+    if (sharePeers[i].active && (uint32_t)(now - sharePeers[i].lastSeen) > 15000UL) {
+      sharePeers[i].active = false;
+      for (uint8_t j = 0; j < SHARE_SIGNAL_CAPACITY; ++j)
+        if (shareSignals[j].used &&
+            (!strcmp(shareSignals[j].from, sharePeers[i].id) ||
+             !strcmp(shareSignals[j].to, sharePeers[i].id))) { free(shareSignals[j].data); shareSignals[j].data = nullptr; shareSignals[j].used = false; }
+    }
+  }
+}
+
+
 static const uint16_t BLACK = 0x0000;
 static const uint16_t WHITE = 0xFFFF;
 static const uint16_t DIM = 0x7BEF;
@@ -181,6 +231,8 @@ static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb,
 static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DIY Phone</title><style>
 :root{--accent:#3478f6}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf1ff;font:14px system-ui}header{background:linear-gradient(110deg,#172e50,#245b99);padding:18px;position:sticky;top:0}main{padding:14px;max-width:980px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#141f30;border:1px solid #263750;border-radius:14px;padding:15px}.big{font-size:24px;font-weight:700}.muted{color:#9aabc2;font-size:12px}button{border:0;background:var(--accent);color:white;border-radius:9px;padding:10px 12px;margin:4px;cursor:pointer}input,select{width:100%;padding:9px;margin:5px 0;border-radius:8px;border:1px solid #40536c;background:#0b1524;color:#eaf1ff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{flex:1}.pill{display:inline-block;padding:5px 8px;background:#20334b;border-radius:20px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8eb;font-size:12px}.danger{background:#a83c48}.wide{width:100%}
+
+.share-card{grid-column:1/-1}.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.share-logo{font-size:20px;font-weight:800;letter-spacing:.2px}.share-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-tabs button{flex:1;min-width:100px}.share-panel{background:#0d1726;border:1px solid #2b405c;border-radius:12px;padding:12px;margin-top:10px}.share-peer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #263750;padding:10px 0}.share-peer:last-child{border:0}.share-progress{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin:10px 0}.share-progress>div{height:100%;width:0;background:#59d98b;transition:width .15s}.share-small{font-size:12px;color:#9aabc2;line-height:1.5}.share-state{padding:10px;border-radius:9px;background:#0b1524;border:1px solid #30435c;margin:8px 0;color:#c9d8eb}.share-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 </style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><main>
 <div class="card"><b>Device dashboard</b><div class="muted">Local network control · <span id="url">http://…</span> · Port 80</div><div class="row"><span class="pill" id="bt">Bluetooth: —</span><span class="pill" id="weather">Weather: —</span></div></div><br>
 <div class="grid">
@@ -195,7 +247,31 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <section class="card"><h3>Saved settings viewer</h3><button onclick="loadSaved()">View saved settings</button><pre id="saved">Not loaded.</pre></section>
 <section class="card"><h3>Internet speed test</h3><p>Ping <b id="ping">—</b> · Download <b id="down">—</b> · Upload <b id="up">—</b></p><button onclick="speed()">Run test</button><p class="muted" id="msg">Runs from the browser using Cloudflare endpoints.</p></section>
 <section class="card"><h3>Device maintenance</h3><button class="danger wide" onclick="reboot()">Restart CYD</button><p class="muted">The device will disconnect briefly and restart. This board has no software power-off mode.</p></section>
-</div><p class="muted">Security note: this dashboard currently has no login. Use only on a trusted private Wi-Fi network; anyone on that network may control the device.</p>
+</div>
+<section class="card share-card" id="lotusShare">
+ <div class="share-head"><div><div class="share-logo">🌸 Lotus Share</div><div class="muted">Private, direct device-to-device file sharing</div></div><span class="pill" id="shareState">Starting…</span></div>
+ <div class="share-tabs"><button type="button" onclick="shareRefreshPeers()">Refresh devices</button><button type="button" class="danger" onclick="shareDisconnect()">Disconnect</button></div>
+ <div class="share-panel">
+  <label>Your device name</label><div class="row"><input id="shareName" maxlength="31" placeholder="My device"><button type="button" onclick="shareRegister()">Set name</button></div>
+  <div class="share-small">Devices using Lotus Share on the same Wi-Fi network appear below. The CYD only coordinates pairing; file contents never pass through it.</div>
+  <div id="shareCapability" class="share-state">Checking browser peer-to-peer support…</div>
+ </div>
+ <div class="share-panel"><b>Nearby devices</b><div id="sharePeers" class="share-small">Looking for other devices…</div></div>
+ <div class="share-panel" id="shareTransferPanel">
+  <b id="sharePeerTitle">No peer connected</b>
+  <div class="share-small" id="shareTransferHint">Connect to a device to send files directly.</div>
+  <div class="share-file"><input id="shareFiles" type="file" multiple style="max-width:100%"><button type="button" id="shareSendButton" onclick="shareSendFiles()" disabled>Send selected files</button></div>
+  <div class="share-progress"><div id="shareProgressBar"></div></div>
+  <div class="share-small" id="shareProgressText">Waiting for a transfer.</div>
+ </div>
+ <div class="share-panel" id="shareIncomingPanel" hidden>
+  <b>Incoming file</b><div id="shareIncomingInfo" class="share-small"></div>
+  <div class="row"><button type="button" onclick="shareAcceptIncoming()">Accept</button><button type="button" class="danger" onclick="shareRejectIncoming()">Reject</button></div>
+ </div>
+ <div class="share-small" style="margin-top:10px">Transfers use encrypted WebRTC DataChannels. The signaling queue contains only short pairing messages. Direct connections require compatible browsers and network settings; no cloud file relay is used.</div>
+</section>
+
+<p class="muted">Security note: this dashboard currently has no login. Use only on a trusted private Wi-Fi network; anyone on that network may control the device.</p>
 </main><script>
 const $=id=>document.getElementById(id);
 async function api(path,opts){let r=await fetch(path,opts||{});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
@@ -213,6 +289,34 @@ async function loadGithub(){try{let d=await api('/api/github');$('ghStatus').tex
 async function loadSaved(){try{$('saved').textContent=JSON.stringify(await api('/api/saved'),null,2)}catch(e){$('saved').textContent='Could not read saved settings'}}
 async function reboot(){if(!confirm('Restart the DIY Phone now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
 async function speed(){ $('msg').textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});$('ping').textContent=Math.round(performance.now()-t)+' ms';let n=3000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();$('down').textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(300000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});$('up').textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';$('msg').textContent='Test complete'}catch(e){$('msg').textContent='Speed test endpoint unavailable'}}
+
+const share = {id:null,name:'Lotus device',pc:null,dc:null,remote:null,pollBusy:false,pendingAccept:null,incoming:null,parts:[],writer:null,writeChain:Promise.resolve(),received:0,sendBusy:false};
+function shareRandomId(){const a=new Uint8Array(12);if(window.crypto&&crypto.getRandomValues)crypto.getRandomValues(a);else for(let i=0;i<a.length;i++)a[i]=Math.floor(Math.random()*256);return Array.from(a).map(x=>x.toString(16).padStart(2,'0')).join('')}
+function shareFmt(n){if(n<1024)return n+' B';const u=['KB','MB','GB','TB'];let i=-1;do{n/=1024;i++}while(n>=1024&&i<u.length-1);return n.toFixed(1)+' '+u[i]}
+function shareState(s){$('shareState').textContent=s}
+function shareStatus(s){$('shareCapability').textContent=s}
+async function shareApi(path,body){const opts=body?{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)}:{};const r=await fetch(path,opts);if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function shareRegister(){try{if(!window.RTCPeerConnection){shareStatus('This browser does not expose WebRTC here. Open Lotus Share in a browser context that supports secure WebRTC.');return}share.name=($('shareName').value||'Lotus device').trim().slice(0,31)||'Lotus device';if(!share.id)share.id=localStorage.getItem('lotusShareId')||shareRandomId();localStorage.setItem('lotusShareId',share.id);await shareApi('/api/share/join',{id:share.id,name:share.name});shareState('Discoverable');shareStatus('Ready. File data will travel directly between peers; this CYD only relays pairing details.');await shareRefreshPeers()}catch(e){shareState('Offline');shareStatus('Could not register: '+e.message)}}
+async function shareRefreshPeers(){try{if(!share.id)await shareRegister();const d=await shareApi('/api/share/peers');const box=$('sharePeers');box.textContent='';const peers=(d.peers||[]).filter(p=>p.id!==share.id);if(!peers.length){box.textContent='No other Lotus Share devices found yet. Open this page on another device using the same Wi-Fi.';return}peers.forEach(p=>{const row=document.createElement('div');row.className='share-peer';const label=document.createElement('span');label.textContent=p.name+' · nearby';const btn=document.createElement('button');btn.textContent='Connect';btn.disabled=!!share.pc;btn.onclick=()=>shareConnect(p);row.append(label,btn);box.appendChild(row)})}catch(e){$('sharePeers').textContent='Discovery unavailable: '+e.message}}
+async function shareSignal(to,type,data){await shareApi('/api/share/signal',{from:share.id,to:to,type:type,data:data})}
+function shareWaitIce(pc){return new Promise(resolve=>{if(pc.iceGatheringState==='complete')return resolve();let done=false;const finish=()=>{if(done)return;done=true;pc.removeEventListener('icegatheringstatechange',check);resolve()};const check=()=>{if(pc.iceGatheringState==='complete')finish()};pc.addEventListener('icegatheringstatechange',check);setTimeout(finish,9000)})}
+function shareMakePeer(isOfferer){const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});share.pc=pc;pc.onconnectionstatechange=()=>{shareState(pc.connectionState);if(pc.connectionState==='failed'||pc.connectionState==='closed'||pc.connectionState==='disconnected')$('shareTransferHint').textContent='Connection '+pc.connectionState+'. Reconnect if needed.'};pc.ondatachannel=e=>shareAttachChannel(e.channel);if(isOfferer){const dc=pc.createDataChannel('lotus-share',{ordered:true});shareAttachChannel(dc)}return pc}
+function shareAttachChannel(dc){share.dc=dc;dc.binaryType='arraybuffer';dc.bufferedAmountLowThreshold=262144;dc.onopen=()=>{$('sharePeerTitle').textContent='Connected to '+(share.remote?share.remote.name:'peer');$('shareTransferHint').textContent='Direct encrypted peer connection ready.';$('shareSendButton').disabled=false;shareState('P2P connected')};dc.onclose=()=>{$('shareSendButton').disabled=true;shareState('Disconnected')};dc.onerror=()=>shareState('Transfer channel error');dc.onmessage=e=>shareMessage(e.data)}
+async function shareConnect(peer){if(share.pc){shareStatus('Disconnect the current peer before connecting to another.');return}try{share.remote=peer;const pc=shareMakePeer(true);const offer=await pc.createOffer();await pc.setLocalDescription(offer);shareState('Pairing…');await shareWaitIce(pc);await shareSignal(peer.id,'offer',JSON.stringify(pc.localDescription));$('sharePeerTitle').textContent='Connecting to '+peer.name;$('shareTransferHint').textContent='Waiting for the other device to answer…'}catch(e){shareStatus('Could not start peer connection: '+e.message);shareDisconnect()}}
+async function shareHandleSignal(m){try{if(m.type==='offer'){if(share.pc)return;const d=await shareApi('/api/share/peers');const p=(d.peers||[]).find(x=>x.id===m.from);share.remote=p||{id:m.from,name:'Lotus peer'};const pc=shareMakePeer(false);await pc.setRemoteDescription(JSON.parse(m.data));const answer=await pc.createAnswer();await pc.setLocalDescription(answer);await shareWaitIce(pc);await shareSignal(m.from,'answer',JSON.stringify(pc.localDescription));shareState('Answer sent…')}else if(m.type==='answer'&&share.pc&&share.remote&&m.from===share.remote.id){await share.pc.setRemoteDescription(JSON.parse(m.data));shareState('Connecting…')}}catch(e){shareStatus('Pairing error: '+e.message);shareDisconnect()}}
+async function sharePoll(){if(!share.id||share.pollBusy)return;share.pollBusy=true;try{await shareApi('/api/share/ping',{id:share.id});const d=await fetch('/api/share/poll?id='+encodeURIComponent(share.id)).then(r=>{if(!r.ok)throw Error('HTTP '+r.status);return r.json()});for(const m of (d.messages||[]))await shareHandleSignal(m)}catch(e){}finally{share.pollBusy=false}}
+function shareDisconnect(){if(share.dc){try{share.dc.close()}catch(e){}}if(share.pc){try{share.pc.close()}catch(e){}}share.dc=null;share.pc=null;share.remote=null;share.incoming=null;share.parts=[];share.writer=null;$('shareIncomingPanel').hidden=true;$('shareSendButton').disabled=true;$('sharePeerTitle').textContent='No peer connected';$('shareTransferHint').textContent='Connect to a device to send files directly.';shareState('Discoverable')}
+function shareWaitBuffered(){const dc=share.dc;if(!dc||dc.readyState!=='open')return Promise.reject(Error('Peer disconnected'));if(dc.bufferedAmount<262144)return Promise.resolve();return new Promise((resolve,reject)=>{const done=()=>{dc.removeEventListener('bufferedamountlow',check);dc.removeEventListener('close',closed);resolve()};const check=()=>{if(dc.bufferedAmount<262144)done()};const closed=()=>{dc.removeEventListener('bufferedamountlow',check);reject(Error('Peer disconnected'))};dc.addEventListener('bufferedamountlow',check);dc.addEventListener('close',closed);check()})}
+function shareSendJson(obj){if(!share.dc||share.dc.readyState!=='open')throw Error('Peer is not connected');share.dc.send(JSON.stringify(obj))}
+async function shareSendFiles(){if(share.sendBusy||!share.dc||share.dc.readyState!=='open')return;const files=Array.from($('shareFiles').files||[]);if(!files.length)return;share.sendBusy=true;$('shareSendButton').disabled=true;try{for(const file of files)await shareSendOne(file);$('shareProgressText').textContent='All selected files sent.'}catch(e){$('shareProgressText').textContent='Transfer stopped: '+e.message}finally{share.sendBusy=false;$('shareSendButton').disabled=!share.dc||share.dc.readyState!=='open'}}
+async function shareSendOne(file){const id=shareRandomId();$('shareProgressText').textContent='Waiting for receiver approval: '+file.name;shareSendJson({type:'file-meta',id:id,name:file.name,size:file.size,mime:file.type||'application/octet-stream',modified:file.lastModified||0});const accepted=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('Receiver did not respond')),60000);share.pendingAccept={id:id,resolve:v=>{clearTimeout(timer);resolve(v)}}});if(!accepted)throw Error('Receiver rejected '+file.name);let offset=0;const chunkSize=65536;while(offset<file.size){await shareWaitBuffered();const chunk=await file.slice(offset,Math.min(offset+chunkSize,file.size)).arrayBuffer();if(!share.dc||share.dc.readyState!=='open')throw Error('Connection lost');share.dc.send(chunk);offset+=chunk.byteLength;const pct=file.size?offset/file.size*100:100;$('shareProgressBar').style.width=pct+'%';$('shareProgressText').textContent='Sending '+file.name+' · '+shareFmt(offset)+' / '+shareFmt(file.size)+' · '+pct.toFixed(1)+'%'}shareSendJson({type:'file-end',id:id,size:file.size});$('shareProgressText').textContent='Sent '+file.name+' · '+shareFmt(file.size)}
+async function shareMessage(data){if(typeof data!=='string'){if(!share.incoming)return;try{if(share.writer){const writer=share.writer;share.writeChain=share.writeChain.then(()=>writer.write(data));await share.writeChain}else share.parts.push(data);share.received+=data.byteLength;$('shareProgressBar').style.width=(share.incoming.size?Math.min(100,share.received/share.incoming.size*100):100)+'%';$('shareProgressText').textContent='Receiving '+share.incoming.name+' · '+shareFmt(share.received)+' / '+shareFmt(share.incoming.size)}catch(e){$('shareProgressText').textContent='Write failed: '+e.message;shareRejectIncoming()}return}let m;try{m=JSON.parse(data)}catch(e){return}if(m.type==='file-meta'){if(share.incoming){shareSendJson({type:'file-reject',id:m.id});return}share.incoming=m;share.received=0;share.parts=[];share.writer=null;$('shareIncomingInfo').textContent=m.name+' · '+shareFmt(m.size)+' · from '+(share.remote?share.remote.name:'peer');$('shareIncomingPanel').hidden=false;$('shareProgressText').textContent='Incoming transfer awaiting approval.'}else if(m.type==='file-accept'||m.type==='file-reject'){if(share.pendingAccept&&share.pendingAccept.id===m.id)share.pendingAccept.resolve(m.type==='file-accept')}else if(m.type==='file-end'&&share.incoming&&share.incoming.id===m.id){if(share.received!==share.incoming.size||m.size!==share.incoming.size){if(share.writer){try{await share.writeChain;await share.writer.abort()}catch(e){}share.writer=null}share.incoming=null;share.parts=[];$('shareProgressText').textContent='Transfer incomplete: received byte count did not match the advertised file size.';return}if(share.writer){await share.writeChain;await share.writer.close();share.writer=null}else{const blob=new Blob(share.parts,{type:share.incoming.mime||'application/octet-stream'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=share.incoming.name||'shared-file';a.textContent='Download '+a.download;a.style.display='block';$('shareProgressText').appendChild(document.createElement('br'));$('shareProgressText').appendChild(a);setTimeout(()=>URL.revokeObjectURL(url),60000)}$('shareIncomingPanel').hidden=true;$('shareProgressText').textContent='Received '+share.incoming.name+' · '+shareFmt(share.received)+' · complete';share.incoming=null;share.parts=[]}}
+async function shareAcceptIncoming(){if(!share.incoming)return;try{if('showSaveFilePicker' in window){const handle=await window.showSaveFilePicker({suggestedName:share.incoming.name});share.writer=await handle.createWritable();share.writeChain=Promise.resolve()}else{share.parts=[];share.writeChain=Promise.resolve()}shareSendJson({type:'file-accept',id:share.incoming.id});$('shareIncomingPanel').hidden=true;$('shareProgressText').textContent='Receiving '+share.incoming.name+'…'}catch(e){if(e.name!=='AbortError')$('shareProgressText').textContent='Could not prepare destination: '+e.message;shareRejectIncoming()}}
+function shareRejectIncoming(){if(share.incoming&&share.dc&&share.dc.readyState==='open')shareSendJson({type:'file-reject',id:share.incoming.id});share.incoming=null;share.parts=[];share.writer=null;$('shareIncomingPanel').hidden=true;$('shareProgressText').textContent='Incoming transfer rejected.'}
+if(!window.RTCPeerConnection){shareStatus('WebRTC is unavailable in this browser context. A secure browser context may be required.');shareState('Unsupported')}else{shareStatus('WebRTC supported. Register this browser to discover nearby peers.');shareRegister()}
+setInterval(sharePoll,1200);setInterval(shareRefreshPeers,5000);
+window.addEventListener('beforeunload',()=>{if(share.id){try{navigator.sendBeacon('/api/share/leave',new URLSearchParams({id:share.id}))}catch(e){}}});
+
 refresh();loadGithub();loadAI();setInterval(refresh,3000);setInterval(loadGithub,30000);
 </script></body></html>
 )DIYHTML";;
@@ -1198,6 +1302,86 @@ static void startWebUi() {
     doc["weatherCity"]=prefs.getString("weatherCity","Bangkok");doc["wifiSSID"]=prefs.getString("ssid","");prefs.end();
     String json;serializeJson(doc,json);webServer.send(200,"application/json",json);
   });
+
+  // Lotus Share rendezvous endpoints. These exchange only SDP pairing data; file bytes
+  // are carried directly by the browsers' encrypted WebRTC DataChannel.
+  webServer.on("/api/share/peers", HTTP_GET, [](){
+    shareExpirePeers();
+    DynamicJsonDocument doc(1024);
+    JsonArray peers = doc.createNestedArray("peers");
+    for (uint8_t i = 0; i < SHARE_PEER_CAPACITY; ++i) {
+      if (!sharePeers[i].active) continue;
+      JsonObject p = peers.createNestedObject();
+      p["id"] = sharePeers[i].id;
+      p["name"] = sharePeers[i].name;
+    }
+    String json; serializeJson(doc, json); webServer.send(200, "application/json", json);
+  });
+  webServer.on("/api/share/join", HTTP_POST, [](){
+    String id = webServer.arg("id"); String name = webServer.arg("name"); name.trim();
+    if (!shareValidId(id) || !name.length()) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid peer ID or name\"}"); return;
+    }
+    shareExpirePeers();
+    int slot = shareFindPeer(id);
+    if (slot < 0) {
+      for (uint8_t i = 0; i < SHARE_PEER_CAPACITY; ++i) if (!sharePeers[i].active) { slot = i; break; }
+    }
+    if (slot < 0) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Peer list is full\"}"); return; }
+    strlcpy(sharePeers[slot].id, id.c_str(), sizeof(sharePeers[slot].id));
+    strlcpy(sharePeers[slot].name, name.substring(0, 31).c_str(), sizeof(sharePeers[slot].name));
+    sharePeers[slot].lastSeen = millis(); sharePeers[slot].active = true;
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/ping", HTTP_POST, [](){
+    String id = webServer.arg("id"); int slot = shareFindPeer(id);
+    if (slot < 0) { webServer.send(404, "application/json", "{\"ok\":false}"); return; }
+    sharePeers[slot].lastSeen = millis(); webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/leave", HTTP_POST, [](){
+    String id = webServer.arg("id"); int slot = shareFindPeer(id);
+    if (slot >= 0) sharePeers[slot].active = false;
+    for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i)
+      if (shareSignals[i].used && (id == shareSignals[i].from || id == shareSignals[i].to)) { free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false; }
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/signal", HTTP_POST, [](){
+    String from = webServer.arg("from"), to = webServer.arg("to");
+    String type = webServer.arg("type"), data = webServer.arg("data");
+    if (shareFindPeer(from) < 0 || shareFindPeer(to) < 0 ||
+        (type != "offer" && type != "answer") || !data.length() ||
+        data.length() >= SHARE_SIGNAL_DATA_CAPACITY) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid or oversized pairing message\"}"); return;
+    }
+    int slot = -1;
+    for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
+      if (shareSignals[i].used && (uint32_t)(millis() - shareSignals[i].createdAt) > 20000UL) { free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false; }
+      if (!shareSignals[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Pairing queue busy; retry\"}"); return; }
+    strlcpy(shareSignals[slot].from, from.c_str(), sizeof(shareSignals[slot].from));
+    strlcpy(shareSignals[slot].to, to.c_str(), sizeof(shareSignals[slot].to));
+    char *signalCopy = (char *)malloc(data.length() + 1);
+    if (!signalCopy) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Not enough memory for pairing message\"}"); return; }
+    memcpy(signalCopy, data.c_str(), data.length() + 1);
+    strlcpy(shareSignals[slot].type, type.c_str(), sizeof(shareSignals[slot].type));
+    shareSignals[slot].data = signalCopy;
+    shareSignals[slot].createdAt = millis(); shareSignals[slot].used = true;
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/poll", HTTP_GET, [](){
+    String id = webServer.arg("id");
+    if (shareFindPeer(id) < 0) { webServer.send(404, "application/json", "{\"messages\":[]}"); return; }
+    DynamicJsonDocument doc(28672); JsonArray messages = doc.createNestedArray("messages");
+    for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
+      if (!shareSignals[i].used || id != shareSignals[i].to) continue;
+      JsonObject m = messages.createNestedObject();
+      m["from"] = shareSignals[i].from; m["type"] = shareSignals[i].type; m["data"] = (const char *)shareSignals[i].data;
+      free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false;
+    }
+    String json; serializeJson(doc, json); webServer.send(200, "application/json", json);
+  });
+
   webServer.begin(); webUiStarted=true;
   Serial.printf("DIY Phone Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
 }
