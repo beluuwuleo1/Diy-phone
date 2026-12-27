@@ -103,7 +103,7 @@ struct ShareSignal {
   char from[25];
   char to[25];
   char type[12];
-  char data[SHARE_SIGNAL_DATA_CAPACITY];
+  char *data;
   uint32_t createdAt;
   bool used;
 };
@@ -132,7 +132,7 @@ static void shareExpirePeers() {
       for (uint8_t j = 0; j < SHARE_SIGNAL_CAPACITY; ++j)
         if (shareSignals[j].used &&
             (!strcmp(shareSignals[j].from, sharePeers[i].id) ||
-             !strcmp(shareSignals[j].to, sharePeers[i].id))) shareSignals[j].used = false;
+             !strcmp(shareSignals[j].to, sharePeers[i].id))) { free(shareSignals[j].data); shareSignals[j].data = nullptr; shareSignals[j].used = false; }
     }
   }
 }
@@ -1342,7 +1342,7 @@ static void startWebUi() {
     String id = webServer.arg("id"); int slot = shareFindPeer(id);
     if (slot >= 0) sharePeers[slot].active = false;
     for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i)
-      if (shareSignals[i].used && (id == shareSignals[i].from || id == shareSignals[i].to)) shareSignals[i].used = false;
+      if (shareSignals[i].used && (id == shareSignals[i].from || id == shareSignals[i].to)) { free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false; }
     webServer.send(200, "application/json", "{\"ok\":true}");
   });
   webServer.on("/api/share/signal", HTTP_POST, [](){
@@ -1355,14 +1355,17 @@ static void startWebUi() {
     }
     int slot = -1;
     for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
-      if (shareSignals[i].used && (uint32_t)(millis() - shareSignals[i].createdAt) > 20000UL) shareSignals[i].used = false;
+      if (shareSignals[i].used && (uint32_t)(millis() - shareSignals[i].createdAt) > 20000UL) { free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false; }
       if (!shareSignals[i].used && slot < 0) slot = i;
     }
     if (slot < 0) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Pairing queue busy; retry\"}"); return; }
     strlcpy(shareSignals[slot].from, from.c_str(), sizeof(shareSignals[slot].from));
     strlcpy(shareSignals[slot].to, to.c_str(), sizeof(shareSignals[slot].to));
+    char *signalCopy = (char *)malloc(data.length() + 1);
+    if (!signalCopy) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Not enough memory for pairing message\"}"); return; }
+    memcpy(signalCopy, data.c_str(), data.length() + 1);
     strlcpy(shareSignals[slot].type, type.c_str(), sizeof(shareSignals[slot].type));
-    strlcpy(shareSignals[slot].data, data.c_str(), sizeof(shareSignals[slot].data));
+    shareSignals[slot].data = signalCopy;
     shareSignals[slot].createdAt = millis(); shareSignals[slot].used = true;
     webServer.send(200, "application/json", "{\"ok\":true}");
   });
@@ -1373,8 +1376,8 @@ static void startWebUi() {
     for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
       if (!shareSignals[i].used || id != shareSignals[i].to) continue;
       JsonObject m = messages.createNestedObject();
-      m["from"] = shareSignals[i].from; m["type"] = shareSignals[i].type; m["data"] = shareSignals[i].data;
-      shareSignals[i].used = false;
+      m["from"] = shareSignals[i].from; m["type"] = shareSignals[i].type; m["data"] = (const char *)shareSignals[i].data;
+      free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false;
     }
     String json; serializeJson(doc, json); webServer.send(200, "application/json", json);
   });
