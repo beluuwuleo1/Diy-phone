@@ -84,6 +84,7 @@ static uint8_t homeWidgetMode = 0;
 static uint32_t homeFaceColor = 0xEAF3FF;
 static bool monitorVisible = false;
 static bool focusMode = false;
+static bool screenUpsideDown = false;
 static bool lastWifiState = false;
 static bool lastBleState = false;
 static char notificationItems[5][72] = {{0}};
@@ -651,9 +652,25 @@ static void showNotifications() {
   makeButton(body, "Back", [](lv_event_t *) { showControlCenter(); }, nullptr, 90, 28);
 }
 
+static void setScreenUpsideDown(bool upsideDown) {
+  screenUpsideDown = upsideDown;
+  const uint8_t rotation = (SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4;
+  // Rotate the TFT and resistive touch controller together so touch coordinates
+  // continue to match the rendered UI in either landscape orientation.
+  tft.setRotation(rotation);
+  touch.setRotation(rotation);
+  prefs.begin("diy-phone", false);
+  prefs.putBool("screenFlip", screenUpsideDown);
+  prefs.end();
+}
+
 static void showControlCenter() {
   clearBody();
   makeLabel(body, "Quick controls", 20);
+  makeButton(body, screenUpsideDown ? "Screen: Upside down" : "Screen: Normal", [](lv_event_t *) {
+    setScreenUpsideDown(!screenUpsideDown);
+    showControlCenter();
+  }, nullptr, 190, 32);
   String wifiText = WiFi.isConnected() ? "Wi-Fi: connected" : "Wi-Fi: disconnected";
   makeLabel(body, wifiText.c_str(), 13, WiFi.isConnected() ? GREEN : DIM);
   makeButton(body, WiFi.isConnected() ? "Disconnect Wi-Fi" : "Open Wi-Fi", [](lv_event_t *) {
@@ -1892,10 +1909,14 @@ static void appTick(lv_timer_t *) {
 
 void setup() {
   Serial.begin(115200);
+  // Load orientation before initializing either display or touch controller.
+  prefs.begin("diy-phone", true);
+  screenUpsideDown = prefs.getBool("screenFlip", false);
+  prefs.end();
   pinMode(CYD_TFT_BL, OUTPUT); digitalWrite(CYD_TFT_BL, HIGH);
-  tft.begin(); tft.setRotation(SCREEN_ROTATION); tft.fillScreen(TFT_BLACK);
+  tft.begin(); tft.setRotation((SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4); tft.fillScreen(TFT_BLACK);
   touchBus.begin(CYD_TOUCH_SCK, CYD_TOUCH_MISO, CYD_TOUCH_MOSI, CYD_TOUCH_CS);
-  touch.begin(touchBus); touch.setRotation(SCREEN_ROTATION);
+  touch.begin(touchBus); touch.setRotation((SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4);
   lv_init();
   lv_disp_draw_buf_init(&drawBuf, drawPixels, nullptr, SCREEN_W * 12);
   static lv_disp_drv_t disp; lv_disp_drv_init(&disp);
