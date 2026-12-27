@@ -33,8 +33,10 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
         images.forEachIndexed { imageIndex, image ->
             if (image.bytes.isEmpty()) throw IOException("${image.name} is empty.")
             progress(5 + (written * 90 / totalBytes), "Preparing ${image.name}…")
-            val eraseSize = ((image.bytes.size + SECTOR_SIZE - 1) / SECTOR_SIZE) * SECTOR_SIZE
-            val blocks = (eraseSize + BLOCK_SIZE - 1) / BLOCK_SIZE
+            val eraseSize = Esp32Protocol.flashEraseSize(image.bytes.size, SECTOR_SIZE)
+            // FLASH_BEGIN's packet count is based on the actual image byte count,
+            // not the sector-rounded erase size.
+            val blocks = Esp32Protocol.flashBlockCount(image.bytes.size, BLOCK_SIZE)
             val begin = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(eraseSize).putInt(blocks).putInt(BLOCK_SIZE).putInt(image.address).array()
             command(FLASH_BEGIN, begin, timeoutMs = 10000)
