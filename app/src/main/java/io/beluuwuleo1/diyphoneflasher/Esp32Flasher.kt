@@ -27,7 +27,7 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
         enterBootloader()
         progress(4, "Synchronizing with ESP32…")
         synchronize()
-        command(SPI_ATTACH, ByteArray(4), timeoutMs = 3000)
+        command(SPI_ATTACH, ByteArray(8), timeoutMs = 3000)
         var totalBytes = images.sumOf { it.bytes.size }.coerceAtLeast(1)
         var written = 0
         images.forEachIndexed { imageIndex, image ->
@@ -55,9 +55,9 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
                 val percent = 5 + (written * 90 / totalBytes)
                 progress(percent.coerceAtMost(95), "Writing ${image.name}: ${offset * 100 / image.bytes.size}%")
             }
-            // Keep the ROM loader alive for the remaining segments; reboot after the last one.
-            command(FLASH_END, intPayload(if (imageIndex == images.lastIndex) 0 else 1), timeoutMs = 5000)
         }
+        // End the complete multi-image download once, then reboot into the new firmware.
+        command(FLASH_END, intPayload(0), timeoutMs = 5000)
         progress(98, "Firmware written. Restarting the board…")
         progress(100, "Flash completed. The ESP32 is restarting.")
     }
@@ -114,15 +114,17 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
             throw IOException("Unexpected ESP32 response for command 0x${opcode.toString(16)}.")
         }
         val responseLength = (response[2].toInt() and 0xFF) or ((response[3].toInt() and 0xFF) shl 8)
-        val statusIndex = 8 + responseLength
-        if (response.size >= statusIndex + 2) {
-            val status = response[statusIndex].toInt() and 0xFF
-            val detail = response[statusIndex + 1].toInt() and 0xFF
-            if (status != 0 || detail != 0) {
-                throw IOException("ESP32 rejected command 0x${opcode.toString(16)} (status $status/$detail).")
-            }
+        // ESP32 ROM responses carry four trailing status/reserved bytes in the data field.
+        if (responseLength < 4 || response.size < 8 + responseLength) {
+            throw IOException("Incomplete response from ESP32 for command 0x${opcode.toString(16)}.")
         }
-        return response.copyOfRange(8, min(response.size, 8 + responseLength))
+        val statusIndex = 8 + responseLength - 4
+        val status = response[statusIndex].toInt() and 0xFF
+        val detail = response[statusIndex + 1].toInt() and 0xFF
+        if (status != 0 || detail != 0) {
+            throw IOException("ESP32 rejected command 0x${opcode.toString(16)} (status $status/$detail).")
+        }
+        return response.copyOfRange(8, statusIndex)
     }
 
     private fun readFrame(timeoutMs: Int): ByteArray {
