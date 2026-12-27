@@ -19,7 +19,6 @@ import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import java.io.IOException
@@ -43,8 +42,7 @@ class MainActivity : Activity() {
     private val permissionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action != USB_PERMISSION) return
-            val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                else @Suppress("DEPRECATION") (intent.getParcelableExtra(UsbManager.EXTRA_DEVICE) as? UsbDevice)
+            val device = getUsbDeviceFromIntent(intent)
             if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && device != null) {
                 connectDevice(device)
             } else {
@@ -64,7 +62,18 @@ class MainActivity : Activity() {
     private fun registerPermissionReceiver() {
         val filter = IntentFilter(USB_PERMISSION)
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(permissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        else @Suppress("DEPRECATION") registerReceiver(permissionReceiver, filter)
+        else registerLegacyReceiver(filter)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun registerLegacyReceiver(filter: IntentFilter) {
+        registerReceiver(permissionReceiver, filter)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getUsbDeviceFromIntent(intent: Intent): UsbDevice? {
+        return if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
+        else intent.getParcelableExtra(UsbManager.EXTRA_DEVICE) as? UsbDevice
     }
 
     private fun buildUi() {
@@ -192,9 +201,9 @@ class MainActivity : Activity() {
         connectButton.isEnabled = false
         flashButton.isEnabled = false
         progressText.text = "0% • Preparing firmware"
+        val target = if (targetSpinner.selectedItemPosition == 1) "st7789" else "ili9341"
         executor.execute {
             try {
-                val target = if (targetSpinner.selectedItemPosition == 1) "st7789" else "ili9341"
                 val images = loadFirmware(target)
                 Esp32Flasher(port).flash(images) { percent, message ->
                     runOnUiThread { progressText.text = "$percent% • $message" }
