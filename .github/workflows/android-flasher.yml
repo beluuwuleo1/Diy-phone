@@ -28,7 +28,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-flasher-${{ github.ref }}
@@ -37,6 +37,8 @@ concurrency:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -87,7 +89,7 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Run unit tests and build signed release APK
+      - name: Run unit tests and build installable APK
         run: |
           gradle --no-daemon :app:testDebugUnitTest :app:assembleRelease
           cp app/build/outputs/apk/release/app-release.apk DIY-Phone-Flasher-v1.0.0.apk
@@ -101,8 +103,19 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  publish-release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: diy-phone-android-flasher-apk
+
       - name: Publish GitHub Release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-v1.0.0
@@ -116,6 +129,6 @@ jobs:
             - Preserves the NVS settings partition; only writes the four application image regions.
             - Minimum Android version: 6.0 (API 23).
 
-            The APK is signed with the standard Android debug signing key for this initial installable build. Physical USB bridge/device compatibility still needs testing on the target phone and CYD board.
+            The APK is signed with the standard Android debug signing key for this initial installable build. Physical USB bridge/device compatibility still needs testing on the target phone and board.
           files: DIY-Phone-Flasher-v1.0.0.apk
           fail_on_unmatched_files: true
