@@ -42,9 +42,9 @@ for (const target of ["ili9341", "st7789"]) {
 const previewPath = path.join(path.dirname(htmlPath), "preview.html");
 if (fs.existsSync(previewPath)) {
   const previewHtml = fs.readFileSync(previewPath, "utf8");
-  const previewIds = [...previewHtml.matchAll(/\\bid="([^"]+)"/g)].map(match => match[1]);
+  const previewIds = [...previewHtml.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
   assert.equal(new Set(previewIds).size, previewIds.length, "Preview HTML contains duplicate element IDs");
-  const previewScripts = [...previewHtml.matchAll(/<script(?:\\s[^>]*)?>([\\s\\S]*?)<\\/script>/g)];
+  const previewScripts = [...previewHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)];
   assert.ok(previewScripts.length > 0, "Preview page has no inline JavaScript to validate");
   for (const script of previewScripts) new Function(script[1]);
 }
