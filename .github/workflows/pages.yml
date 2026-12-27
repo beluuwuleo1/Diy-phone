@@ -3,6 +3,8 @@ name: Build firmware and deploy web flasher
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
