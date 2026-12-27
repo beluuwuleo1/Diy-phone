@@ -1,6 +1,7 @@
 package io.beluuwuleo1.diyphoneflasher
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SlipCodecTest {
