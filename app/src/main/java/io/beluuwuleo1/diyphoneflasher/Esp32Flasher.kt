@@ -98,7 +98,7 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
 
     private fun command(opcode: Int, payload: ByteArray, checksum: Int = 0, timeoutMs: Int = 3000): ByteArray {
         val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
-            .put(0x00).put(opcode.toByte()).putShort(payload.size.toShort()).putInt(checksum).array()
+            .put(0x00.toByte()).put(opcode.toByte()).putShort(payload.size.toShort()).putInt(checksum).array()
         val packet = header + payload
         port.write(SlipCodec.encode(packet), 2000)
         val response = readFrame(timeoutMs)
