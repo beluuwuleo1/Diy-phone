@@ -84,6 +84,7 @@ static uint8_t homeWidgetMode = 0;
 static uint32_t homeFaceColor = 0xEAF3FF;
 static bool monitorVisible = false;
 static bool focusMode = false;
+static bool screenUpsideDown = false;
 static bool lastWifiState = false;
 static bool lastBleState = false;
 static char notificationItems[5][72] = {{0}};
@@ -266,8 +267,9 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 :root{--accent:#3478f6}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf1ff;font:14px system-ui}header{background:linear-gradient(110deg,#172e50,#245b99);padding:18px;position:sticky;top:0}main{padding:14px;max-width:980px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#141f30;border:1px solid #263750;border-radius:14px;padding:15px}.big{font-size:24px;font-weight:700}.muted{color:#9aabc2;font-size:12px}button{border:0;background:var(--accent);color:white;border-radius:9px;padding:10px 12px;margin:4px;cursor:pointer}input,select{width:100%;padding:9px;margin:5px 0;border-radius:8px;border:1px solid #40536c;background:#0b1524;color:#eaf1ff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{flex:1}.pill{display:inline-block;padding:5px 8px;background:#20334b;border-radius:20px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8eb;font-size:12px}.danger{background:#a83c48}.wide{width:100%}
 
 .share-card{grid-column:1/-1}.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.share-logo{font-size:20px;font-weight:800;letter-spacing:.2px}.share-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-tabs button{flex:1;min-width:100px}.share-panel{background:#0d1726;border:1px solid #2b405c;border-radius:12px;padding:12px;margin-top:10px}.share-peer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #263750;padding:10px 0}.share-peer:last-child{border:0}.share-progress{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin:10px 0}.share-progress>div{height:100%;width:0;background:#59d98b;transition:width .15s}.share-small{font-size:12px;color:#9aabc2;line-height:1.5}.share-state{padding:10px;border-radius:9px;background:#0b1524;border:1px solid #30435c;margin:8px 0;color:#c9d8eb}.share-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-</style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><nav class="row" style="max-width:980px;margin:8px auto;padding:0 14px"><button onclick="document.getElementById('deviceTop').scrollIntoView({behavior:'smooth'})">Dashboard</button><button onclick="document.getElementById('lotusShare').scrollIntoView({behavior:'smooth'})">Lotus Share</button><button onclick="document.getElementById('screenRemote').scrollIntoView({behavior:'smooth'})">Screen Mirror</button></nav><main>
+</style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><nav class="row" style="max-width:980px;margin:8px auto;padding:0 14px"><button onclick="document.getElementById('deviceTop').scrollIntoView({behavior:'smooth'})">Dashboard</button><button onclick="document.getElementById('lotusShare').scrollIntoView({behavior:'smooth'})">Lotus Share</button><button onclick="document.getElementById('screenRemote').scrollIntoView({behavior:'smooth'})">Screen Mirror</button><button onclick="document.getElementById('backupTab').scrollIntoView({behavior:'smooth'})">Backup</button></nav><main>
 <section class="card" id="screenRemote"><h3>📺 Screen Mirror & Control</h3><p class="muted">Live CYD screen preview with touch/mouse control. Connect directly to the CYD over your local Wi-Fi.</p><div class="row"><input id="remotePin" inputmode="numeric" maxlength="6" placeholder="6-digit code shown on CYD"><button onclick="remotePair()">Pair device</button></div><div class="muted" id="remoteStatus">Open Apps → Remote Control on the CYD to view its pairing code.</div><div style="margin-top:10px;background:#05080e;border:1px solid #30435c;border-radius:12px;overflow:hidden"><canvas id="remoteCanvas" width="160" height="120" style="width:100%;display:block;aspect-ratio:4/3;touch-action:none;image-rendering:pixelated"></canvas></div><div class="row"><button onclick="remoteDisconnect()" class="danger">Disconnect remote session</button><span class="pill" id="remoteFps">Not connected</span></div><p class="muted">The stream is 160×120 RGB332 to conserve ESP32 bandwidth and RAM. The browser scales it up. No internet relay is involved.</p></section>
+<section class="card" id="backupTab"><h3>🗄️ Backup & Restore</h3><p class="muted">Export your DIY Phone settings to a JSON file, or import a backup to restore them. Wi-Fi passwords and AI API keys are not included.</p><div class="row"><button onclick="exportBackup()">Export backup</button><button onclick="document.getElementById('backupFile').click()">Choose backup file</button></div><input id="backupFile" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)"><div class="muted" id="backupStatus">No backup selected.</div></section>
 <div class="card" id="deviceTop"><b>Device dashboard</b><div class="muted">Local network control · <span id="url">http://…</span> · Port 80</div><div class="row"><span class="pill" id="bt">Bluetooth: —</span><span class="pill" id="weather">Weather: —</span></div></div><br>
 <div class="grid">
 <section class="card"><h3>Device status</h3><div class="big" id="heap">—</div><div class="muted">Free heap</div><p>Wi-Fi: <b id="ssid">—</b> · <b id="rssi">—</b></p><p>IP: <b id="ip">—</b></p><p>Uptime: <b id="uptime">—</b></p><p>Bluetooth: <b id="btDetail">—</b></p></section>
@@ -331,6 +333,8 @@ async function saveAI(){let body=new URLSearchParams({apiKey:$("aiKey").value,mo
 async function clearAI(){if(!confirm("Forget the saved OpenRouter API key on this CYD?"))return;try{await api("/api/ai/config",{method:"POST",body:new URLSearchParams({clear:"1"})});$("aiKey").value="";loadAI()}catch(e){alert("Could not clear key: "+e)}}
 async function loadGithub(){try{let d=await api('/api/github');$('ghStatus').textContent=d.status;$('ghDetail').textContent=d.detail;$('commits').textContent=d.commits.join('\n')||'No recent commits cached'}catch(e){$('ghStatus').textContent='Unavailable'}}
 async function loadSaved(){try{$('saved').textContent=JSON.stringify(await api('/api/saved'),null,2)}catch(e){$('saved').textContent='Could not read saved settings'}}
+async function exportBackup(){const status=$('backupStatus');status.textContent='Preparing backup…';try{const data=await api('/api/backup');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='diy-phone-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);status.textContent='Backup exported successfully.'}catch(e){status.textContent='Export failed: '+e}}
+async function importBackupFile(input){const status=$('backupStatus');const file=input.files&&input.files[0];if(!file)return;try{const backup=JSON.parse(await file.text());if(backup.format!=='diy-phone-backup'||backup.version!==1||!backup.settings)throw Error('Unsupported backup format');if(!confirm('Import these settings? Current saved settings will be replaced, then the device will restart.'))return;status.textContent='Importing settings…';await api('/api/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(backup)});status.textContent='Imported. The device is restarting; reconnect in a moment.'}catch(e){status.textContent='Import failed: '+e}finally{input.value=''}}
 async function reboot(){if(!confirm('Restart the DIY Phone now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
 async function speed(){ $('msg').textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});$('ping').textContent=Math.round(performance.now()-t)+' ms';let n=3000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();$('down').textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(300000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});$('up').textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';$('msg').textContent='Test complete'}catch(e){$('msg').textContent='Speed test endpoint unavailable'}}
 
@@ -651,9 +655,24 @@ static void showNotifications() {
   makeButton(body, "Back", [](lv_event_t *) { showControlCenter(); }, nullptr, 90, 28);
 }
 
+static void setScreenUpsideDown(bool upsideDown) {
+  screenUpsideDown = upsideDown;
+  const uint8_t rotation = (SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4;
+  // Rotate both the TFT and XPT2046 touch coordinate system together.
+  tft.setRotation(rotation);
+  touch.setRotation(rotation);
+  prefs.begin("diy-phone", false);
+  prefs.putBool("screenFlip", screenUpsideDown);
+  prefs.end();
+}
+
 static void showControlCenter() {
   clearBody();
   makeLabel(body, "Quick controls", 20);
+  makeButton(body, screenUpsideDown ? "Screen: Upside down" : "Screen: Normal", [](lv_event_t *) {
+    setScreenUpsideDown(!screenUpsideDown);
+    showControlCenter();
+  }, nullptr, 190, 32);
   String wifiText = WiFi.isConnected() ? "Wi-Fi: connected" : "Wi-Fi: disconnected";
   makeLabel(body, wifiText.c_str(), 13, WiFi.isConnected() ? GREEN : DIM);
   makeButton(body, WiFi.isConnected() ? "Disconnect Wi-Fi" : "Open Wi-Fi", [](lv_event_t *) {
@@ -1386,6 +1405,72 @@ static void startWebUi() {
     doc["weatherCity"]=prefs.getString("weatherCity","Bangkok");doc["wifiSSID"]=prefs.getString("ssid","");prefs.end();
     String json;serializeJson(doc,json);webServer.send(200,"application/json",json);
   });
+  webServer.on("/api/backup", HTTP_GET, [](){
+    DynamicJsonDocument doc(2048);
+    JsonObject settings = doc.createNestedObject("settings");
+    prefs.begin("diy-phone", true);
+    settings["clockFace"] = prefs.getUChar("face", 0);
+    settings["homeFace"] = prefs.getUChar("homeFace", 0);
+    settings["homeFaceColor"] = prefs.getUInt("faceColor", 0xEAF3FF);
+    settings["githubWidget"] = prefs.getBool("ghWidget", true);
+    settings["weatherCity"] = prefs.getString("weatherCity", "Bangkok");
+    settings["weatherLatitude"] = prefs.getDouble("weatherLat", 13.7563);
+    settings["weatherLongitude"] = prefs.getDouble("weatherLon", 100.5018);
+    settings["widgetMode"] = prefs.getUChar("widgetMode", 0);
+    settings["clockStyle"] = prefs.getUChar("clockStyle", 0);
+    settings["mouseSensitivity"] = prefs.getInt("mouseSens", 3);
+    settings["companionLandscape"] = prefs.getBool("compLand", true);
+    settings["wifiYield"] = prefs.getBool("wifiYield", false);
+    settings["timerDuration"] = prefs.getUInt("timerDur", 300);
+    settings["monitorVisible"] = prefs.getBool("monitor", false);
+    settings["focusMode"] = prefs.getBool("focus", false);
+    settings["brightness"] = prefs.getUChar("bright", 220);
+    settings["accent"] = prefs.getUInt("accent", 0x3478F6);
+    settings["wallpaper"] = prefs.getUInt("wallpaper", 0x101827);
+    settings["use24Hour"] = prefs.getBool("24h", true);
+    settings["animations"] = prefs.getBool("anim", true);
+    settings["screenUpsideDown"] = prefs.getBool("screenFlip", false);
+    prefs.end();
+    doc["format"] = "diy-phone-backup";
+    doc["version"] = 1;
+    doc["createdAt"] = (uint32_t)time(nullptr);
+    String json; serializeJson(doc, json);
+    webServer.send(200, "application/json", json);
+  });
+  webServer.on("/api/backup", HTTP_POST, [](){
+    DynamicJsonDocument doc(2048);
+    DeserializationError error = deserializeJson(doc, webServer.arg("plain"));
+    if (error || doc["format"] != "diy-phone-backup" || (doc["version"] | 0) != 1 || !doc["settings"].is<JsonObject>()) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid or unsupported backup file\"}");
+      return;
+    }
+    JsonObject settings = doc["settings"].as<JsonObject>();
+    prefs.begin("diy-phone", false);
+    if (settings.containsKey("clockFace")) prefs.putUChar("face", constrain((int)settings["clockFace"], 0, 3));
+    if (settings.containsKey("homeFace")) prefs.putUChar("homeFace", constrain((int)settings["homeFace"], 0, 3));
+    if (settings.containsKey("homeFaceColor")) prefs.putUInt("faceColor", (uint32_t)settings["homeFaceColor"]);
+    if (settings.containsKey("githubWidget")) prefs.putBool("ghWidget", settings["githubWidget"].as<bool>());
+    if (settings.containsKey("weatherCity")) prefs.putString("weatherCity", settings["weatherCity"].as<String>().substring(0, 64));
+    if (settings.containsKey("weatherLatitude")) prefs.putDouble("weatherLat", constrain((double)settings["weatherLatitude"], -90.0, 90.0));
+    if (settings.containsKey("weatherLongitude")) prefs.putDouble("weatherLon", constrain((double)settings["weatherLongitude"], -180.0, 180.0));
+    if (settings.containsKey("widgetMode")) prefs.putUChar("widgetMode", constrain((int)settings["widgetMode"], 0, 2));
+    if (settings.containsKey("clockStyle")) prefs.putUChar("clockStyle", constrain((int)settings["clockStyle"], 0, 3));
+    if (settings.containsKey("mouseSensitivity")) prefs.putInt("mouseSens", constrain((int)settings["mouseSensitivity"], 1, 10));
+    if (settings.containsKey("companionLandscape")) prefs.putBool("compLand", settings["companionLandscape"].as<bool>());
+    if (settings.containsKey("wifiYield")) prefs.putBool("wifiYield", settings["wifiYield"].as<bool>());
+    if (settings.containsKey("timerDuration")) prefs.putUInt("timerDur", constrain((uint32_t)settings["timerDuration"], 1UL, 86400UL));
+    if (settings.containsKey("monitorVisible")) prefs.putBool("monitor", settings["monitorVisible"].as<bool>());
+    if (settings.containsKey("focusMode")) prefs.putBool("focus", settings["focusMode"].as<bool>());
+    if (settings.containsKey("brightness")) prefs.putUChar("bright", constrain((int)settings["brightness"], 20, 255));
+    if (settings.containsKey("accent")) prefs.putUInt("accent", (uint32_t)settings["accent"] & 0xFFFFFF);
+    if (settings.containsKey("wallpaper")) prefs.putUInt("wallpaper", (uint32_t)settings["wallpaper"] & 0xFFFFFF);
+    if (settings.containsKey("use24Hour")) prefs.putBool("24h", settings["use24Hour"].as<bool>());
+    if (settings.containsKey("animations")) prefs.putBool("anim", settings["animations"].as<bool>());
+    if (settings.containsKey("screenUpsideDown")) prefs.putBool("screenFlip", settings["screenUpsideDown"].as<bool>());
+    prefs.end();
+    webServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Settings imported. Restarting to apply all settings.\"}");
+    webRebootPending = true;
+  });
 
   // Lotus Share rendezvous endpoints. These exchange only SDP pairing data; file bytes
   // are carried directly by the browsers' encrypted WebRTC DataChannel.
@@ -1892,10 +1977,14 @@ static void appTick(lv_timer_t *) {
 
 void setup() {
   Serial.begin(115200);
+  // Load orientation before initializing either display or touch controller.
+  prefs.begin("diy-phone", true);
+  screenUpsideDown = prefs.getBool("screenFlip", false);
+  prefs.end();
   pinMode(CYD_TFT_BL, OUTPUT); digitalWrite(CYD_TFT_BL, HIGH);
-  tft.begin(); tft.setRotation(SCREEN_ROTATION); tft.fillScreen(TFT_BLACK);
+  tft.begin(); tft.setRotation((SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4); tft.fillScreen(TFT_BLACK);
   touchBus.begin(CYD_TOUCH_SCK, CYD_TOUCH_MISO, CYD_TOUCH_MOSI, CYD_TOUCH_CS);
-  touch.begin(touchBus); touch.setRotation(SCREEN_ROTATION);
+  touch.begin(touchBus); touch.setRotation((SCREEN_ROTATION + (screenUpsideDown ? 2 : 0)) % 4);
   lv_init();
   lv_disp_draw_buf_init(&drawBuf, drawPixels, nullptr, SCREEN_W * 12);
   static lv_disp_drv_t disp; lv_disp_drv_init(&disp);
@@ -1948,6 +2037,7 @@ static void saveAllSettings() {
   prefs.putUInt("wallpaper", wallpaperColor);
   prefs.putBool("24h", use24Hour);
   prefs.putBool("anim", animationsEnabled);
+  prefs.putBool("screenFlip", screenUpsideDown);
   prefs.end();
 }
 
