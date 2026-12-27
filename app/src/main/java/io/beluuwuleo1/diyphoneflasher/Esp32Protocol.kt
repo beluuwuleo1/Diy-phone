@@ -8,4 +8,16 @@ internal object Esp32Protocol {
     fun flashEndPayload(reboot: Boolean): ByteArray =
         ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
             .putInt(if (reboot) 0 else 1).array()
+
+    fun flashBlockCount(imageSize: Int, blockSize: Int = 0x400): Int {
+        require(imageSize > 0) { "Image must not be empty." }
+        require(blockSize > 0) { "Block size must be positive." }
+        return (imageSize + blockSize - 1) / blockSize
+    }
+
+    fun flashEraseSize(imageSize: Int, sectorSize: Int = 0x1000): Int {
+        require(imageSize > 0) { "Image must not be empty." }
+        require(sectorSize > 0) { "Sector size must be positive." }
+        return ((imageSize + sectorSize - 1) / sectorSize) * sectorSize
+    }
 }
