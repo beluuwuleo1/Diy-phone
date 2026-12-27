@@ -87,6 +87,13 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
         repeat(8) {
             try {
                 command(SYNC, payload, timeoutMs = 1200)
+                // ESP32 ROM bootloaders commonly emit several SYNC replies for one request.
+                // Drain the remaining replies so they cannot be mistaken for SPI_ATTACH's reply.
+                try {
+                    while (true) readFrame(120)
+                } catch (_: IOException) {
+                    // A quiet serial line marks the end of the SYNC reply burst.
+                }
                 return
             } catch (e: Exception) {
                 last = e
