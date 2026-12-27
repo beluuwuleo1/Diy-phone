@@ -193,6 +193,23 @@ Pairing protections include a short PIN, temporary lockout after repeated incorr
 
 The screen mirror is a low-resolution preview, not a full-frame high-resolution video stream.
 
+## Android USB flasher app
+
+The repository also builds a native Android app that flashes the CYD directly over USB OTG.
+
+- The APK bundles both ILI9341 and ST7789 firmware variants, so the firmware package matches the app build.
+- Select the display controller, connect the CYD through a USB-C OTG adapter and data cable, grant Android USB permission, and start flashing.
+- The app uses an Android USB serial driver for compatible CDC, CP210x and CH34x bridges.
+- The app writes the bootloader, partition table, boot app, and application at the same addresses used by the browser flasher. It does not erase the NVS settings partition, so stored preferences and Wi-Fi credentials are intended to remain intact.
+- Minimum Android version: 6.0 (API 23).
+
+**Download:** open the repository's [Releases](https://github.com/beluuwuleo1/Diy-phone/releases) page and install `DIY-Phone-Flasher-v1.0.0.apk`. Android may ask you to allow installation from the browser or file manager used to open the APK.
+
+The first APK is signed with the standard Android debug signing key so it can be installed without a private signing secret. Future updates signed with a different key may require uninstalling the earlier build first.
+
+> [!WARNING]
+> USB OTG and USB bridge compatibility varies by phone, adapter, cable, and CYD revision. The app build and protocol tests can be checked in GitHub Actions, but the actual first flash still needs a physical test with the target Android phone and board. If automatic download mode does not work, use the board's BOOT button as described in the app. Never unplug the board while a flash is in progress.
+
 ## Browser firmware flasher
 
 **Live site:** https://beluuwuleo1.github.io/Diy-phone/
