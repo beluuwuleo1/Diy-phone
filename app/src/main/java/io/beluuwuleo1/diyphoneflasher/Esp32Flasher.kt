@@ -57,9 +57,14 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
             }
         }
         // End the complete multi-image download once, then reboot into the new firmware.
-        command(FLASH_END, intPayload(0), timeoutMs = 5000)
-        progress(98, "Firmware written. Restarting the board…")
-        progress(100, "Flash completed. The ESP32 is restarting.")
+        command(FLASH_END, Esp32Protocol.flashEndPayload(reboot = true), timeoutMs = 5000)
+        progress(98, "Firmware written. Resetting the board into normal boot…")
+        try {
+            resetToApplication()
+        } catch (e: Exception) {
+            throw IOException("Firmware was written, but automatic restart failed. Press the board's RESET/EN button to start it.", e)
+        }
+        progress(100, "Flash completed. The ESP32 has been restarted.")
     }
 
     private fun enterBootloader() {
@@ -149,6 +154,13 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
         throw IOException("Timed out waiting for ESP32. Check the USB cable and BOOT mode.")
     }
 
-    private fun intPayload(value: Int): ByteArray =
-        ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()
+    private fun resetToApplication() {
+        // ESP32 ROM FLASH_END is not a reliable physical reset; force EN low/high
+        // while keeping GPIO0 high so the chip boots the flashed application.
+        port.setDTR(false)
+        port.setRTS(true)
+        SystemClock.sleep(100)
+        port.setRTS(false)
+        SystemClock.sleep(900)
+    }
 }
