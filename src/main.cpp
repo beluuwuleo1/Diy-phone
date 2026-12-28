@@ -289,6 +289,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <div class="grid">
 <section class="card"><h3>Device status</h3><div class="big" id="heap">—</div><div class="muted">Free heap</div><p>Wi-Fi: <b id="ssid">—</b> · <b id="rssi">—</b></p><p>IP: <b id="ip">—</b></p><p>Uptime: <b id="uptime">—</b></p><p>Bluetooth: <b id="btDetail">—</b></p></section>
 <section class="card"><h3>Quick controls</h3><div class="row"><button onclick="ctl('home')">Home</button><button onclick="ctl('wifi')">Wi-Fi</button><button onclick="ctl('bluetooth')">Bluetooth</button></div><div class="row"><button onclick="ctl('clock')">Clock</button><button onclick="ctl('companion')">Companion</button><button onclick="ctl('weather')">Weather</button></div><div class="row"><button onclick="ctl('monitor')">System monitor</button><button onclick="ctl('flipper')">Flipper Mode</button></div></section>
+<section class="card" id="watchDeck"><h3>⌚ CYD Watch Deck</h3><p class="muted">Quick launch, control center and notification inbox for the touchscreen.</p><div class="row"><button onclick="ctl('apps')">App launcher</button><button onclick="ctl('control')">Control center</button><button onclick="ctl('notifications')">Notifications</button></div><div class="row"><button onclick="ctl('focus',document.getElementById('focusMode').checked?'1':'0')">Apply Focus</button><label class="pill"><input id="focusMode" type="checkbox" style="width:auto;margin:0 5px 0 0"> Focus mode</label><button class="danger" onclick="clearDeviceNotifications()">Clear alerts</button></div><div id="watchAlerts" class="share-state">Loading notifications…</div></section>
 <section class="card"><h3>Display & appearance</h3><label>Brightness</label><input id="bright" type="range" min="20" max="255" value="220" oninput="ctl('brightness',this.value)"><label>Accent color</label><input id="accent" type="color" value="#3478f6"><label>Wallpaper color</label><input id="wallpaper" type="color" value="#101827"><button onclick="saveAppearance()">Apply appearance</button><p class="muted">Changes are stored in device preferences.</p></section>
 <section class="card"><h3>Home widgets</h3><label>Home widget content</label><select id="widgetMode"><option value="0">Weather</option><option value="1">System status</option><option value="2">Date & calendar</option></select><label>GitHub widget</label><select id="ghWidget"><option value="1">Show</option><option value="0">Hide</option></select><button onclick="saveWidgets()">Save widgets</button></section>
 <section class="card"><h3>Weather location</h3><input id="city" placeholder="City or town"><button onclick="saveCity()">Search & save location</button><div class="muted" id="cityMsg">Current location is shown above.</div></section>
@@ -337,7 +338,9 @@ window.addEventListener('beforeunload',()=>{if(remoteToken)navigator.sendBeacon(
 
 async function api(path,opts){let r=await fetch(path,opts||{});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 async function ctl(action,value=''){try{await api('/api/control',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'action='+encodeURIComponent(action)+'&value='+encodeURIComponent(value)})}catch(e){alert('Command failed: '+e)}}
-async function refresh(){try{let d=await api('/api/status');$('url').textContent='http://'+d.ip+':80';$('ip').textContent=d.ip;$('heap').textContent=d.heap+' KB';$('rssi').textContent=d.rssi+' dBm';$('ssid').textContent=d.ssid||'Offline';$('uptime').textContent=d.uptime;$('wifi').textContent=d.wifi?'Wi-Fi connected':'Wi-Fi offline';$('bt').textContent='Bluetooth: '+(d.bt?'ON':'OFF');$('btDetail').textContent=d.bt?(d.bleConnected?'Phone connected':'Enabled · not connected'):'Off';$('weather').textContent='Weather: '+d.city;$('bright').value=d.brightness;$('accent').value='#'+d.accent.toString(16).padStart(6,'0');$('wallpaper').value='#'+d.wallpaper.toString(16).padStart(6,'0');$('widgetMode').value=d.widgetMode;$('ghWidget').value=d.ghWidget?'1':'0';$('city').placeholder=d.city}catch(e){$('wifi').textContent='Offline'}}
+async function loadDeviceNotifications(){try{const d=await api('/api/notifications');const el=$('watchAlerts');el.textContent=d.items.length?d.items.map((x,i)=>(i+1)+'. '+x).join(' · '):(d.focus?'Focus mode is on; notifications are paused.':'No recent notifications.');$('focusMode').checked=!!d.focus}catch(e){$('watchAlerts').textContent='Notification service unavailable'}}
+async function clearDeviceNotifications(){try{await api('/api/notifications/clear',{method:'POST'});await loadDeviceNotifications()}catch(e){alert('Could not clear notifications: '+e.message)}}
+async function refresh(){try{let d=await api('/api/status');$('url').textContent='http://'+d.ip+':80';$('ip').textContent=d.ip;$('heap').textContent=d.heap+' KB';$('rssi').textContent=d.rssi+' dBm';$('ssid').textContent=d.ssid||'Offline';$('uptime').textContent=d.uptime;$('wifi').textContent=d.wifi?'Wi-Fi connected':'Wi-Fi offline';$('bt').textContent='Bluetooth: '+(d.bt?'ON':'OFF');$('btDetail').textContent=d.bt?(d.bleConnected?'Phone connected':'Enabled · not connected'):'Off';$('weather').textContent='Weather: '+d.city;$('bright').value=d.brightness;$('accent').value='#'+d.accent.toString(16).padStart(6,'0');$('wallpaper').value='#'+d.wallpaper.toString(16).padStart(6,'0');$('widgetMode').value=d.widgetMode;$('ghWidget').value=d.ghWidget?'1':'0';$('city').placeholder=d.city;$('focusMode').checked=!!d.focus;loadDeviceNotifications()}catch(e){$('wifi').textContent='Offline'}}
 async function saveAppearance(){let body=new URLSearchParams({accent:$('accent').value.slice(1),wallpaper:$('wallpaper').value.slice(1)});await api('/api/settings',{method:'POST',body});alert('Appearance saved')}
 async function saveWidgets(){let body=new URLSearchParams({widgetMode:$('widgetMode').value,ghWidget:$('ghWidget').value});await api('/api/settings',{method:'POST',body});alert('Widgets saved')}
 async function saveCity(){let body=new URLSearchParams({city:$('city').value});$('cityMsg').textContent='Searching…';try{let d=await api('/api/weather',{method:'POST',body});$('cityMsg').textContent=d.message;refresh()}catch(e){$('cityMsg').textContent='Could not find that location.'}}
@@ -650,16 +653,27 @@ static void pushNotification(const char *message) {
 }
 
 static void showNotifications() {
-  clearBody();
-  makeLabel(body, "Notifications", 20);
-  if (!notificationCount) makeLabel(body, focusMode ? "Focus mode is on · alerts paused" : "All caught up", 13, DIM);
-  for (uint8_t i=0; i<notificationCount; ++i) {
-    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card, SCREEN_W-24, 28);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x172438), 0); lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_t *label=makeLabel(card, notificationItems[i], 10, WHITE); lv_obj_center(label);
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title=makeLabel(body,"NOTIFICATION CENTER",17,0xF3F6FC); lv_obj_set_pos(title,8,2);
+  char countLine[36]; snprintf(countLine,sizeof(countLine),"%u recent alert%s",notificationCount,notificationCount==1?"":"s");
+  lv_obj_t *count=makeLabel(body,countLine,10,0x8EA3BD); lv_obj_set_pos(count,8,25);
+  if(!notificationCount) {
+    lv_obj_t *empty=makeLabel(body,focusMode?"Focus mode is on · alerts paused":"You're all caught up",13,0x8EA3BD);
+    lv_obj_align(empty,LV_ALIGN_CENTER,0,-8);
   }
-  makeButton(body, "Clear all", [](lv_event_t *) { notificationCount=0; memset(notificationItems,0,sizeof(notificationItems)); showNotifications(); }, nullptr, 100, 28);
-  makeButton(body, "Back", [](lv_event_t *) { showControlCenter(); }, nullptr, 90, 28);
+  for(uint8_t i=0;i<notificationCount;i++) {
+    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,27);
+    lv_obj_set_pos(card,8,43+i*30);
+    lv_obj_set_style_bg_color(card,lv_color_hex(0x142235),0);
+    lv_obj_set_style_border_color(card,lv_color_hex(0x26364B),0);
+    lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,9,0);
+    lv_obj_t *label=makeLabel(card,notificationItems[i],10,0xE7EFFA);
+    lv_obj_set_width(label,SCREEN_W-54); lv_label_set_long_mode(label,LV_LABEL_LONG_DOT); lv_obj_center(label);
+  }
+  lv_obj_t *clear=makeButton(body,"Clear all",[](lv_event_t*){notificationCount=0;memset(notificationItems,0,sizeof(notificationItems));showNotifications();},nullptr,104,28);
+  lv_obj_set_pos(clear,8,196); styleMinimalButton(clear);
+  lv_obj_t *back=makeButton(body,"Back",[](lv_event_t*){showHome();},nullptr,90,28);
+  lv_obj_set_pos(back,SCREEN_W-98,196); styleMinimalButton(back);
 }
 
 static void setScreenUpsideDown(bool upsideDown) {
@@ -674,33 +688,25 @@ static void setScreenUpsideDown(bool upsideDown) {
 }
 
 static void showControlCenter() {
-  clearBody();
-  styleMinimalPage();
-  lv_obj_t *title = makeLabel(body, "Quick controls", 20);
-  lv_obj_set_pos(title, 8, 4);
-  lv_obj_t *flip = makeButton(body, screenUpsideDown ? "Screen: Upside down" : "Screen: Normal", [](lv_event_t *) {
-    setScreenUpsideDown(!screenUpsideDown); showControlCenter();
-  }, nullptr, SCREEN_W - 28, 32);
-  lv_obj_set_pos(flip, 8, 36); styleMinimalButton(flip);
-  String wifiText = WiFi.isConnected() ? "Wi-Fi: connected" : "Wi-Fi: offline";
-  lv_obj_t *wifi = makeLabel(body, wifiText.c_str(), 13, WiFi.isConnected() ? GREEN : DIM);
-  lv_obj_set_pos(wifi, 8, 78);
-  lv_obj_t *brightnessTitle = makeLabel(body, "Brightness", 13, DIM);
-  lv_obj_set_pos(brightnessTitle, 8, 104);
-  lv_obj_t *slider = lv_slider_create(body);
-  lv_obj_set_pos(slider, 10, 128); lv_obj_set_width(slider, SCREEN_W - 38);
-  lv_slider_set_range(slider, 20, 255); lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
-  lv_obj_add_event_cb(slider, [](lv_event_t *e) {
-    backlightLevel = lv_slider_get_value((lv_obj_t *)lv_event_get_target(e));
-    ledcWrite(7, backlightLevel);
-    prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
-  }, LV_EVENT_VALUE_CHANGED, nullptr);
-  lv_obj_t *focus = makeButton(body, focusMode ? "Focus mode: ON" : "Focus mode: OFF", [](lv_event_t *) {
-    focusMode=!focusMode; prefs.begin("diy-phone",false); prefs.putBool("focus",focusMode); prefs.end(); showControlCenter();
-  }, nullptr, 140, 32);
-  lv_obj_set_pos(focus, 8, 158); styleMinimalButton(focus);
-  lv_obj_t *home = makeButton(body, "Home", [](lv_event_t *) { showHome(); }, nullptr, 90, 32);
-  lv_obj_set_pos(home, 8, 198); styleMinimalButton(home);
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title=makeLabel(body,"CONTROL CENTER",17,0xF3F6FC); lv_obj_set_pos(title,8,2);
+  const int tileW=(SCREEN_W-28)/2, tileH=36;
+  lv_obj_t *wifi=makeButton(body,WiFi.isConnected()?"Wi-Fi · CONNECTED":"Wi-Fi · OFFLINE",[](lv_event_t*){showWifi();},nullptr,tileW,tileH);
+  lv_obj_set_pos(wifi,8,27); styleMinimalButton(wifi);
+  lv_obj_t *bluetooth=makeButton(body,btEnabled?"Bluetooth · ON":"Bluetooth · OFF",[](lv_event_t*){showBluetooth();},nullptr,tileW,tileH);
+  lv_obj_set_pos(bluetooth,12+tileW,27); styleMinimalButton(bluetooth);
+  lv_obj_t *focus=makeButton(body,focusMode?"Focus · ON":"Focus · OFF",[](lv_event_t*){focusMode=!focusMode;prefs.begin("diy-phone",false);prefs.putBool("focus",focusMode);prefs.end();showControlCenter();},nullptr,tileW,tileH);
+  lv_obj_set_pos(focus,8,69); styleMinimalButton(focus);
+  lv_obj_t *alerts=makeButton(body,"Notifications",[](lv_event_t*){showNotifications();},nullptr,tileW,tileH);
+  lv_obj_set_pos(alerts,12+tileW,69); styleMinimalButton(alerts);
+  lv_obj_t *brightnessTitle=makeLabel(body,"DISPLAY BRIGHTNESS",10,0x8EA3BD); lv_obj_set_pos(brightnessTitle,8,112);
+  lv_obj_t *slider=lv_slider_create(body); lv_obj_set_pos(slider,10,130); lv_obj_set_width(slider,SCREEN_W-38);
+  lv_slider_set_range(slider,20,255); lv_slider_set_value(slider,backlightLevel,LV_ANIM_OFF);
+  lv_obj_add_event_cb(slider,[](lv_event_t*e){backlightLevel=lv_slider_get_value((lv_obj_t*)lv_event_get_target(e));ledcWrite(7,backlightLevel);prefs.begin("diy-phone",false);prefs.putUChar("bright",backlightLevel);prefs.end();},LV_EVENT_VALUE_CHANGED,nullptr);
+  lv_obj_t *flip=makeButton(body,screenUpsideDown?"Rotate · 180°":"Rotate · Normal",[](lv_event_t*){setScreenUpsideDown(!screenUpsideDown);showControlCenter();},nullptr,116,30);
+  lv_obj_set_pos(flip,8,163); styleMinimalButton(flip);
+  lv_obj_t *home=makeButton(body,"Home",[](lv_event_t*){showHome();},nullptr,90,30);
+  lv_obj_set_pos(home,SCREEN_W-98,163); styleMinimalButton(home);
 }
 
 static void showSystemMonitor() {
@@ -897,19 +903,30 @@ static void showCalculator() {
 }
 static void showAppLauncher() {
   clearBody(); styleMinimalPage();
-  lv_obj_t *title=makeLabel(body,"Study tools",22,0xF3F6FC); lv_obj_set_pos(title,8,4);
-  const char *names[]={"Pomodoro","Calculator","Study notes","Clock","System monitor","Wi-Fi setup"};
+  lv_obj_t *title=makeLabel(body,"APP LIBRARY",18,0xF3F6FC); lv_obj_set_pos(title,8,2);
+  const char *names[]={"Clock","Wi-Fi","Bluetooth","Weather","AI Assistant","GitHub LIVE","Pomodoro","Calculator","System"};
+  const char *icons[]={LV_SYMBOL_HOME,LV_SYMBOL_WIFI,LV_SYMBOL_BLUETOOTH,LV_SYMBOL_GPS,LV_SYMBOL_EDIT,LV_SYMBOL_LOOP,LV_SYMBOL_PLAY,LV_SYMBOL_KEYBOARD,LV_SYMBOL_SETTINGS};
   lv_event_cb_t callbacks[]={
+    [](lv_event_t *) { showClock(); },
+    [](lv_event_t *) { showWifi(); },
+    [](lv_event_t *) { showBluetooth(); },
+    [](lv_event_t *) { showWeather(); },
+    [](lv_event_t *) { showAIApp(); },
+    [](lv_event_t *) { showGithubLive(); },
     [](lv_event_t *) { showPomodoro(); },
     [](lv_event_t *) { showCalculator(); },
-    [](lv_event_t *) { showStudyNotes(); },
-    [](lv_event_t *) { showClock(); },
-    [](lv_event_t *) { showSystemMonitor(); },
-    [](lv_event_t *) { showWifi(); }
+    [](lv_event_t *) { showSystemMonitor(); }
   };
-  for(uint8_t i=0;i<6;i++) {
-    lv_obj_t *b=makeButton(body,names[i],callbacks[i],nullptr,SCREEN_W-28,32);
-    lv_obj_set_pos(b,8,36+i*35); styleMinimalButton(b);
+  const int gap=6, cellW=(SCREEN_W-32)/3, cellH=48;
+  for(uint8_t i=0;i<9;i++) {
+    int x=8+(i%3)*(cellW+gap), y=27+(i/3)*(cellH+6);
+    lv_obj_t *b=makeButton(body,names[i],callbacks[i],nullptr,cellW,cellH);
+    lv_obj_set_pos(b,x,y); styleMinimalButton(b);
+    lv_obj_set_style_radius(b,13,0);
+    lv_obj_t *label=lv_obj_get_child(b,0);
+    char caption[40]; snprintf(caption,sizeof(caption),"%s\\n%s",icons[i],names[i]);
+    lv_label_set_text(label,caption);
+    lv_obj_set_style_text_font(label,&lv_font_montserrat_14,0);
   }
 }
 
@@ -974,8 +991,18 @@ static void startWebUi() {
     d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
     d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
     d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
-    d["widgetMode"]=homeWidgetMode; d["ghWidget"]=githubWidgetEnabled;
+    d["widgetMode"]=homeWidgetMode; d["ghWidget"]=githubWidgetEnabled; d["focus"]=focusMode; d["notificationCount"]=notificationCount;
     String json; serializeJson(d,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/notifications", HTTP_GET, [](){
+    DynamicJsonDocument doc(768); doc["count"]=notificationCount; doc["focus"]=focusMode;
+    JsonArray items=doc.createNestedArray("items");
+    for(uint8_t i=0;i<notificationCount;i++) items.add(notificationItems[i]);
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/notifications/clear", HTTP_POST, [](){
+    notificationCount=0; memset(notificationItems,0,sizeof(notificationItems));
+    webServer.send(200,"application/json","{\"ok\":true}");
   });
   webServer.on("/api/ai/chat", HTTP_POST, [](){
     if (!aiApiKey.length()) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Configure OpenRouter in Web UI first\"}"); return; }
@@ -998,7 +1025,10 @@ static void startWebUi() {
     if(a=="brightness") webBrightness=constrain(webServer.arg("value").toInt(),20,255);
     else if(a=="home") webAction=1; else if(a=="wifi") webAction=2; else if(a=="bluetooth") webAction=3;
     else if(a=="clock") webAction=4; else if(a=="companion") webAction=5; else if(a=="weather") webAction=6;
-    else if(a=="monitor") webAction=7; else if(a=="reboot") webRebootPending=true;
+    else if(a=="monitor") webAction=7; else if(a=="apps") webAction=8; else if(a=="control") webAction=9; else if(a=="notifications") webAction=10;
+    else if(a=="focus") { focusMode = webServer.arg("value") == "1"; prefs.begin("diy-phone",false); prefs.putBool("focus",focusMode); prefs.end(); }
+    else if(a=="clearNotifications") { notificationCount=0; memset(notificationItems,0,sizeof(notificationItems)); }
+    else if(a=="reboot") webRebootPending=true;
     else if(a=="flipper") { webServer.send(501,"application/json","{\"ok\":false,\"message\":\"Flipper Mode is not in this firmware build yet\"}"); return; }
     webServer.send(200,"application/json","{\"ok\":true}");
   });
@@ -1214,7 +1244,7 @@ static void startWebUi() {
 static void handleWebActions(){
   if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);saveAllSettings();}
   int a=webAction;webAction=0;
-  switch(a){case 1:showHome();break;case 2:showWifi();break;case 3:showBluetooth();break;case 4:showClock();break;case 5:showCompanion();break;case 6:showWeather();break;case 7:showSystemMonitor();break;}
+  switch(a){case 1:showHome();break;case 2:showWifi();break;case 3:showBluetooth();break;case 4:showClock();break;case 5:showCompanion();break;case 6:showWeather();break;case 7:showSystemMonitor();break;case 8:showAppLauncher();break;case 9:showControlCenter();break;case 10:showNotifications();break;}
   if(webRebootPending){webRebootPending=false;delay(250);ESP.restart();}
 }
 static bool githubGet(const String &url, String &payload) {
@@ -1548,34 +1578,52 @@ static void showAppLauncher() {
 static void showHome() {
   clearBody();
   styleMinimalPage();
-  // Minimal home layout inspired by the supplied mockup.
+  // Watch-inspired home: compact clock face, glanceable status and three bottom actions.
   struct tm ti;
-  char timeBuf[16] = "--:--";
-  if (getLocalTime(&ti, 10)) strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M%p", &ti);
-  lv_obj_t *wifi = makeLabel(body, WiFi.isConnected() ? "Wi-Fi" : "Wi-Fi off", 14, 0xF3F6FC);
-  lv_obj_set_pos(wifi, 8, 4);
-  lv_obj_t *bt = makeLabel(body, "Offline mode", 14, 0xF3F6FC);
-  lv_obj_set_pos(bt, 78, 4);
-
-  lv_obj_t *clock = makeLabel(body, timeBuf, 28, 0xF3F6FC);
-  lv_obj_set_width(clock, 190);
+  char timeBuf[16] = "--:--", dateBuf[24] = "TIME NOT SET";
+  if (getLocalTime(&ti, 10)) {
+    strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M %p", &ti);
+    strftime(dateBuf, sizeof(dateBuf), "%a, %d %b", &ti);
+  }
+  lv_obj_t *face = lv_obj_create(body);
+  lv_obj_set_size(face, SCREEN_W - 28, 142);
+  lv_obj_align(face, LV_ALIGN_TOP_MID, 0, 3);
+  lv_obj_set_style_bg_color(face, lv_color_hex(0x111B2A), 0);
+  lv_obj_set_style_bg_opa(face, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(face, lv_color_hex(0x26364B), 0);
+  lv_obj_set_style_border_width(face, 1, 0);
+  lv_obj_set_style_radius(face, 24, 0);
+  lv_obj_set_style_pad_all(face, 8, 0);
+  lv_obj_t *date = makeLabel(face, dateBuf, 12, 0x8EA3BD);
+  lv_obj_align(date, LV_ALIGN_TOP_MID, 0, 3);
+  lv_obj_t *clock = makeLabel(face, timeBuf, 36, 0xF5F8FF);
+  lv_obj_set_width(clock, SCREEN_W - 55);
   lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(clock, LV_ALIGN_CENTER, -22, -5);
+  lv_obj_align(clock, LV_ALIGN_CENTER, 0, -7);
   homeClockLabel = clock;
+  homeDateLabel = date;
+  char glance[64];
+  snprintf(glance, sizeof(glance), "%s  ·  %s", WiFi.isConnected() ? "WIFI ONLINE" : "OFFLINE", btEnabled ? "BT ON" : "BT OFF");
+  lv_obj_t *status = makeLabel(face, glance, 11, WiFi.isConnected() ? 0x68DFA2 : 0x9AA9BC);
+  lv_obj_align(status, LV_ALIGN_BOTTOM_MID, 0, -2);
 
-  lv_obj_t *apps = makeButton(body, "Apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 76, 54);
-  lv_obj_set_pos(apps, SCREEN_W - 88, 40);
-  styleMinimalButton(apps);
-  lv_obj_t *appIcon = lv_obj_get_child(apps, 0);
-  lv_label_set_text(appIcon, LV_SYMBOL_LIST "\nApps");
-  lv_obj_set_style_text_font(appIcon, &lv_font_montserrat_16, 0);
-
-  lv_obj_t *settings = makeButton(body, LV_SYMBOL_SETTINGS "\nSetting", [](lv_event_t *) { showSettings(); }, nullptr, 76, 54);
-  lv_obj_set_pos(settings, SCREEN_W - 88, 124);
-  styleMinimalButton(settings);
-  lv_obj_set_style_text_font(lv_obj_get_child(settings, 0), &lv_font_montserrat_16, 0);
-
+  const int y = 155, w = (SCREEN_W - 40) / 3;
+  lv_obj_t *apps = makeButton(body, LV_SYMBOL_LIST "\nApps", [](lv_event_t *) { showAppLauncher(); }, nullptr, w, 48);
+  lv_obj_set_pos(apps, 8, y); styleMinimalButton(apps);
+  lv_obj_t *alerts = makeButton(body, LV_SYMBOL_BELL "\nAlerts", [](lv_event_t *) { showNotifications(); }, nullptr, w, 48);
+  lv_obj_set_pos(alerts, 12 + w, y); styleMinimalButton(alerts);
+  lv_obj_t *controls = makeButton(body, LV_SYMBOL_SETTINGS "\nControl", [](lv_event_t *) { showControlCenter(); }, nullptr, w, 48);
+  lv_obj_set_pos(controls, 16 + w * 2, y); styleMinimalButton(controls);
   lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
+}
+
+static void homeGestureEvent(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_GESTURE) return;
+  lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_get_act());
+  if (dir == LV_DIR_BOTTOM) showControlCenter();
+  else if (dir == LV_DIR_LEFT) showAppLauncher();
+  else if (dir == LV_DIR_RIGHT) showNotifications();
+  else if (dir == LV_DIR_TOP) showHome();
 }
 static void appTick(lv_timer_t *) {
   setStatus();
