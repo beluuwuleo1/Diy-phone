@@ -633,6 +633,61 @@ static void sendMouse(int8_t dx, int8_t dy, uint8_t buttons = 0) {
   r[1] = 0; r[2] = 0; mouseReport->setValue(r, sizeof(r)); mouseReport->notify();
 }
 
+static void mediaButton(lv_event_t *e) {
+  uint16_t usage = (uint16_t)(uintptr_t)lv_event_get_user_data(e);
+  sendConsumer(usage);
+}
+static void mouseLeft(lv_event_t *) { sendMouse(0,0,1); sendMouse(0,0,0); }
+static void mouseRight(lv_event_t *) { sendMouse(0,0,2); sendMouse(0,0,0); }
+
+static void showCompanion() {
+  clearBody();
+  makeLabel(body, "DIY Phone • Companion", 18);
+  makeButton(body, "Media", [](lv_event_t *) { showCompanion(); }, nullptr, 90, 30);
+  makeButton(body, "Trackpad", [](lv_event_t *) {
+    clearBody(); makeLabel(body, "Trackpad", 18);
+    makeLabel(body, "Drag on the screen to move pointer. Tap to click.", 12, DIM);
+    makeButton(body, "Left click", mouseLeft, nullptr, 120, 34);
+    makeButton(body, "Right click", mouseRight, nullptr, 120, 34);
+    makeButton(body, "Sensitivity -", [](lv_event_t *) { mouseSensitivity = max(1, mouseSensitivity-1); }, nullptr, 100, 30);
+    makeButton(body, "Sensitivity +", [](lv_event_t *) { mouseSensitivity = min(10, mouseSensitivity+1); }, nullptr, 100, 30);
+    makeButton(body, "Back", [](lv_event_t *) { showCompanion(); }, nullptr, 80, 28);
+  }, nullptr, 90, 30);
+  makeButton(body, "Keyboard", [](lv_event_t *) {
+    clearBody(); makeLabel(body, "Keyboard", 18);
+    lv_obj_t *ta = lv_textarea_create(body); lv_obj_set_width(ta, SCREEN_W-20); lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 30);
+    keyboard = lv_keyboard_create(body); lv_obj_set_size(keyboard, SCREEN_W-12, 135); lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, -4);
+    lv_keyboard_set_textarea(keyboard, ta);
+    lv_obj_add_event_cb(keyboard, [](lv_event_t *ev) {
+      if (lv_event_get_code(ev) != LV_EVENT_VALUE_CHANGED) return;
+      uint16_t key = lv_btnmatrix_get_selected_btn(lv_event_get_target(ev));
+      const char *txt = lv_btnmatrix_get_btn_text(lv_event_get_target(ev), key);
+      if (txt && strlen(txt) == 1) {
+        char c = txt[0];
+        uint8_t code = (c >= 'a' && c <= 'z') ? (uint8_t)(c - 'a' + 4) : (c >= '1' && c <= '9') ? (uint8_t)(c - '1' + 30) : c == '0' ? 39 : 0;
+        if (code) sendKey(code);
+      }
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+  }, nullptr, 90, 30);
+  makeLabel(body, "NTP clock", 12, DIM);
+  struct tm ti; char b[16] = "--:--";
+  if (getLocalTime(&ti, 10)) strftime(b, sizeof(b), "%H:%M", &ti);
+  makeLabel(body, b, 28);
+  makeButton(body, "Play / Pause", mediaButton, (void *)0x00CD, 90, 38);
+  makeButton(body, "Previous", mediaButton, (void *)0x00B6, 90, 38);
+  makeButton(body, "Next", mediaButton, (void *)0x00B5, 90, 38);
+  makeButton(body, "Volume +", mediaButton, (void *)0x00E9, 90, 34);
+  makeButton(body, "Volume -", mediaButton, (void *)0x00EA, 90, 34);
+  makeButton(body, "Mute", mediaButton, (void *)0x00E2, 90, 34);
+  makeButton(body, wifiYield ? "Resume Wi-Fi" : "Yield Wi-Fi", [](lv_event_t *) {
+    wifiYield = !wifiYield;
+    if (wifiYield) WiFi.setSleep(true);
+    else WiFi.setSleep(false);
+    showCompanion();
+  }, nullptr, 120, 30);
+}
+
+
 static void showBluetooth() {
   clearBody();
   styleMinimalPage();
