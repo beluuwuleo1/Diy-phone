@@ -913,6 +913,638 @@ static void showAppLauncher() {
   }
 }
 
+static void startWebUi() {
+  if (webUiStarted) return;
+  webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
+  webServer.on("/api/remote/pair", HTTP_POST, [](){
+    String pin = webServer.arg("pin");
+    if ((int32_t)(millis() - remotePairLockedUntil) < 0) { webServer.send(429,"application/json","{\"ok\":false,\"message\":\"Pairing temporarily locked; try again later\"}"); return; }
+    if (!remotePairPin || pin != String(remotePairPin)) {
+      if (++remotePairFailures >= 5) { remotePairFailures = 0; remotePairLockedUntil = millis() + 60000UL; }
+      webServer.send(403,"application/json","{\"ok\":false,\"message\":\"Pairing code incorrect\"}"); return;
+    }
+    remotePairFailures = 0;
+    if (!mirrorFrame) mirrorFrame = (uint8_t *)calloc(MIRROR_W * MIRROR_H, 1);
+    if (!mirrorFrame) { webServer.send(503,"application/json","{\"ok\":false,\"message\":\"Not enough free RAM for screen mirror\"}"); return; }
+    remoteSessionToken = esp_random(); if (!remoteSessionToken) remoteSessionToken = 1;
+    remoteSessionActive = true; remoteSessionAt = millis();
+    lv_obj_invalidate(lv_scr_act());
+    DynamicJsonDocument doc(128); doc["token"] = String(remoteSessionToken, HEX);
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/remote/frame", HTTP_GET, [](){
+    if (!remoteSessionActive || webServer.arg("token") != String(remoteSessionToken, HEX) || !mirrorFrame) { webServer.send(403,"text/plain","Not paired"); return; }
+    if ((uint32_t)(millis() - remoteSessionAt) > 300000UL) { remoteSessionActive=false; remoteSessionToken=0; remotePointerActive=false; free(mirrorFrame); mirrorFrame=nullptr; webServer.send(403,"text/plain","Remote session expired"); return; }
+    remoteSessionAt = millis();
+    WiFiClient client = webServer.client();
+    client.printf("HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %u\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",(unsigned)(MIRROR_W*MIRROR_H));
+    client.write(mirrorFrame, MIRROR_W * MIRROR_H);
+  });
+  webServer.on("/api/remote/input", HTTP_POST, [](){
+    if (!remoteSessionActive || webServer.arg("token") != String(remoteSessionToken, HEX)) { webServer.send(403,"application/json","{\"ok\":false}"); return; }
+    remotePointerX = constrain(webServer.arg("x").toInt(),0,SCREEN_W-1);
+    remotePointerY = constrain(webServer.arg("y").toInt(),0,SCREEN_H-1);
+    remotePointerDown = webServer.arg("down") == "1";
+    remotePointerAt = millis(); remotePointerActive = remotePointerDown; remoteSessionAt = millis();
+    webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.on("/api/remote/disconnect", HTTP_POST, [](){
+    if (webServer.arg("token") == String(remoteSessionToken, HEX)) {
+      remoteSessionActive = false; remoteSessionToken = 0; remoteSessionAt = 0; remotePointerActive = false;
+      if (mirrorFrame) { free(mirrorFrame); mirrorFrame = nullptr; }
+    }
+    webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.on("/api/ai/config", HTTP_GET, [](){
+    DynamicJsonDocument doc(256); doc["enabled"] = aiApiKey.length() > 0; doc["model"] = aiModel;
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/ai/config", HTTP_POST, [](){
+    String key = webServer.arg("apiKey"); String model = webServer.arg("model"); model.trim();
+    if (webServer.arg("clear") == "1") aiApiKey = "";
+    else if (key.length()) { if (key.length() > 256) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"API key too long\"}"); return; } aiApiKey = key; }
+    if (model.length()) { if (model.length() > 100 || model.indexOf(' ') >= 0) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Invalid model ID\"}"); return; } aiModel = model; }
+    prefs.begin("diy-phone",false); prefs.putString("aiKey",aiApiKey); prefs.putString("aiModel",aiModel); prefs.end();
+    webServer.send(200,"application/json","{\"ok\":true,\"enabled\":" + String(aiApiKey.length() ? "true" : "false") + "}");
+  });
+  webServer.on("/api/status", HTTP_GET, [](){
+    DynamicJsonDocument d(1024);
+    d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0"; d["wifi"]=WiFi.isConnected();
+    d["ssid"]=WiFi.isConnected()?WiFi.SSID():""; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
+    d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
+    d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
+    d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
+    d["widgetMode"]=homeWidgetMode; d["ghWidget"]=githubWidgetEnabled;
+    String json; serializeJson(d,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/ai/chat", HTTP_POST, [](){
+    if (!aiApiKey.length()) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Configure OpenRouter in Web UI first\"}"); return; }
+    String question=webServer.arg("message"); question.trim();
+    if (!question.length() || question.length()>500) { webServer.send(400,"application/json","{\"ok\":false,\"message\":\"Message must be 1–500 characters\"}"); return; }
+    if (aiBusy) { webServer.send(409,"application/json","{\"ok\":false,\"message\":\"AI is busy\"}"); return; }
+    char *prompt=(char*)malloc(512); if(!prompt){webServer.send(503,"application/json","{\"ok\":false}");return;}
+    strncpy(prompt,question.c_str(),511);prompt[511]=0;
+    aiBusy=true; aiResultReady=false;
+    if(xTaskCreate(aiRequestTask,"openrouterAI",8192,prompt,1,nullptr)!=pdPASS){free(prompt);aiBusy=false;webServer.send(503,"application/json","{\"ok\":false}");return;}
+    webServer.send(202,"application/json","{\"ok\":true,\"message\":\"Request started\"}");
+  });
+  webServer.on("/api/ai/status", HTTP_GET, [](){
+    DynamicJsonDocument doc(3072); char answer[1200], status[96];
+    portENTER_CRITICAL(&githubMux); strncpy(answer,aiAnswerBuffer,sizeof(answer)-1); answer[sizeof(answer)-1]=0; strncpy(status,aiStatusBuffer,sizeof(status)-1); status[sizeof(status)-1]=0; doc["busy"]=aiBusy; doc["status"]=status; doc["answer"]=answer; portEXIT_CRITICAL(&githubMux);
+    String json; serializeJson(doc,json); webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/control", HTTP_POST, [](){
+    String a=webServer.arg("action");
+    if(a=="brightness") webBrightness=constrain(webServer.arg("value").toInt(),20,255);
+    else if(a=="home") webAction=1; else if(a=="wifi") webAction=2; else if(a=="bluetooth") webAction=3;
+    else if(a=="clock") webAction=4; else if(a=="companion") webAction=5; else if(a=="weather") webAction=6;
+    else if(a=="monitor") webAction=7; else if(a=="reboot") webRebootPending=true;
+    else if(a=="flipper") { webServer.send(501,"application/json","{\"ok\":false,\"message\":\"Flipper Mode is not in this firmware build yet\"}"); return; }
+    webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.on("/api/settings", HTTP_POST, [](){
+    if(webServer.hasArg("accent")) accentColor=strtoul(webServer.arg("accent").c_str(),nullptr,16)&0xFFFFFF;
+    if(webServer.hasArg("wallpaper")) wallpaperColor=strtoul(webServer.arg("wallpaper").c_str(),nullptr,16)&0xFFFFFF;
+    if(webServer.hasArg("widgetMode")) homeWidgetMode=constrain(webServer.arg("widgetMode").toInt(),0,2);
+    if(webServer.hasArg("ghWidget")) githubWidgetEnabled=(webServer.arg("ghWidget")=="1");
+    saveAllSettings(); webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.on("/api/weather", HTTP_POST, [](){
+    String city=webServer.arg("city"); city.trim();
+    if(!city.length() || !WiFi.isConnected()){webServer.send(400,"application/json","{\"message\":\"Enter a city and connect Wi-Fi first\"}");return;}
+    WiFiClientSecure client; client.setInsecure(); HTTPClient http;
+    String url="https://geocoding-api.open-meteo.com/v1/search?name="+weatherEncode(city)+"&count=1&language=en&format=json";
+    if(!http.begin(client,url)){webServer.send(502,"application/json","{\"message\":\"Geocoding unavailable\"}");return;}
+    int code=http.GET(); String payload=code==HTTP_CODE_OK?http.getString():""; http.end();
+    DynamicJsonDocument doc(4096);
+    if(deserializeJson(doc,payload) || !doc["results"].is<JsonArray>() || doc["results"].size()==0){webServer.send(404,"application/json","{\"message\":\"Location not found\"}");return;}
+    JsonObject hit=doc["results"][0]; weatherLatitude=hit["latitude"]|0.0; weatherLongitude=hit["longitude"]|0.0;
+    weatherLocation=String((const char*)(hit["name"]|""))+(hit["country"].is<const char*>()?String(", ")+String((const char*)hit["country"]):"");
+    saveAllSettings(); webServer.send(200,"application/json","{\"message\":\"Weather location saved\"}");
+  });
+  webServer.on("/api/wifi/connect", HTTP_POST, [](){
+    String ssid = webServer.arg("ssid");
+    String password = webServer.arg("password");
+    ssid.trim();
+    if (!ssid.length() || ssid.length() > 32 || password.length() > 63) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid network name or password\"}");
+      return;
+    }
+    prefs.begin("diy-phone", false);
+    prefs.putString("ssid", ssid);
+    prefs.putString("wifiPass", password);
+    prefs.end();
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.begin(ssid.c_str(), password.c_str());
+    webServer.send(202, "application/json", "{\"ok\":true,\"message\":\"Connection started. Keep DIY-Phone-Setup connected and reopen the dashboard to check status.\"}");
+  });
+  webServer.on("/api/wifi/scan", HTTP_POST, [](){
+    if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\"ok\":false}");return;}
+    WiFi.scanDelete(); WiFi.scanNetworks(true,true); webServer.send(200,"application/json","{\"ok\":true}");
+  });
+  webServer.on("/api/wifi/results", HTTP_GET, [](){
+    int n=WiFi.scanComplete(); DynamicJsonDocument doc(4096); JsonArray arr=doc.createNestedArray("networks");
+    if(n>=0){for(int i=0;i<n && i<25;i++){JsonObject o=arr.createNestedObject();o["ssid"]=WiFi.SSID(i);o["rssi"]=WiFi.RSSI(i);o["secure"]=WiFi.encryptionType(i)!=WIFI_AUTH_OPEN;}WiFi.scanDelete();}
+    String json;serializeJson(doc,json);webServer.send(n==WIFI_SCAN_RUNNING?202:200,"application/json",json);
+  });
+  webServer.on("/api/github", HTTP_GET, [](){
+    if (!githubPollRunning && WiFi.isConnected()) githubRefreshRequested = true;
+    DynamicJsonDocument doc(1024); char status[72],detail[112];
+    portENTER_CRITICAL(&githubMux);strncpy(status,githubBuildLine,sizeof(status)-1);status[sizeof(status)-1]=0;strncpy(detail,githubBuildDetail,sizeof(detail)-1);detail[sizeof(detail)-1]=0;
+    doc["status"]=status;doc["detail"]=detail;JsonArray commits=doc.createNestedArray("commits");for(uint8_t i=0;i<githubCommitCount;i++)commits.add(githubCommitLines[i]);portEXIT_CRITICAL(&githubMux);
+    String json;serializeJson(doc,json);webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/saved", HTTP_GET, [](){
+    DynamicJsonDocument doc(1024);prefs.begin("diy-phone",true);
+    doc["clockFace"]=prefs.getUChar("face",0);doc["homeFace"]=prefs.getUChar("homeFace",0);doc["widgetMode"]=prefs.getUChar("widgetMode",0);
+    doc["githubWidget"]=prefs.getBool("ghWidget",true);doc["brightness"]=prefs.getUChar("bright",220);doc["accent"]=prefs.getUInt("accent",0x3478F6);
+    doc["wallpaper"]=prefs.getUInt("wallpaper",0x101827);doc["use24Hour"]=prefs.getBool("24h",true);doc["animations"]=prefs.getBool("anim",true);
+    doc["weatherCity"]=prefs.getString("weatherCity","Bangkok");doc["wifiSSID"]=prefs.getString("ssid","");prefs.end();
+    String json;serializeJson(doc,json);webServer.send(200,"application/json",json);
+  });
+  webServer.on("/api/backup", HTTP_GET, [](){
+    DynamicJsonDocument doc(2048);
+    JsonObject settings = doc.createNestedObject("settings");
+    prefs.begin("diy-phone", true);
+    settings["clockFace"] = prefs.getUChar("face", 0);
+    settings["homeFace"] = prefs.getUChar("homeFace", 0);
+    settings["homeFaceColor"] = prefs.getUInt("faceColor", 0xEAF3FF);
+    settings["githubWidget"] = prefs.getBool("ghWidget", true);
+    settings["weatherCity"] = prefs.getString("weatherCity", "Bangkok");
+    settings["weatherLatitude"] = prefs.getDouble("weatherLat", 13.7563);
+    settings["weatherLongitude"] = prefs.getDouble("weatherLon", 100.5018);
+    settings["widgetMode"] = prefs.getUChar("widgetMode", 0);
+    settings["clockStyle"] = prefs.getUChar("clockStyle", 0);
+    settings["mouseSensitivity"] = prefs.getInt("mouseSens", 3);
+    settings["companionLandscape"] = prefs.getBool("compLand", true);
+    settings["wifiYield"] = prefs.getBool("wifiYield", false);
+    settings["timerDuration"] = prefs.getUInt("timerDur", 300);
+    settings["monitorVisible"] = prefs.getBool("monitor", false);
+    settings["focusMode"] = prefs.getBool("focus", false);
+    settings["brightness"] = prefs.getUChar("bright", 220);
+    settings["accent"] = prefs.getUInt("accent", 0x3478F6);
+    settings["wallpaper"] = prefs.getUInt("wallpaper", 0x101827);
+    settings["use24Hour"] = prefs.getBool("24h", true);
+    settings["animations"] = prefs.getBool("anim", true);
+    settings["screenUpsideDown"] = prefs.getBool("screenFlip", false);
+    prefs.end();
+    doc["format"] = "diy-phone-backup";
+    doc["version"] = 1;
+    doc["createdAt"] = (uint32_t)time(nullptr);
+    String json; serializeJson(doc, json);
+    webServer.send(200, "application/json", json);
+  });
+  webServer.on("/api/backup", HTTP_POST, [](){
+    DynamicJsonDocument doc(2048);
+    DeserializationError error = deserializeJson(doc, webServer.arg("plain"));
+    if (error || doc["format"] != "diy-phone-backup" || (doc["version"] | 0) != 1 || !doc["settings"].is<JsonObject>()) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid or unsupported backup file\"}");
+      return;
+    }
+    JsonObject settings = doc["settings"].as<JsonObject>();
+    prefs.begin("diy-phone", false);
+    if (settings.containsKey("clockFace")) prefs.putUChar("face", constrain((int)settings["clockFace"], 0, 3));
+    if (settings.containsKey("homeFace")) prefs.putUChar("homeFace", constrain((int)settings["homeFace"], 0, 3));
+    if (settings.containsKey("homeFaceColor")) prefs.putUInt("faceColor", (uint32_t)settings["homeFaceColor"]);
+    if (settings.containsKey("githubWidget")) prefs.putBool("ghWidget", settings["githubWidget"].as<bool>());
+    if (settings.containsKey("weatherCity")) prefs.putString("weatherCity", settings["weatherCity"].as<String>().substring(0, 64));
+    if (settings.containsKey("weatherLatitude")) prefs.putDouble("weatherLat", constrain((double)settings["weatherLatitude"], -90.0, 90.0));
+    if (settings.containsKey("weatherLongitude")) prefs.putDouble("weatherLon", constrain((double)settings["weatherLongitude"], -180.0, 180.0));
+    if (settings.containsKey("widgetMode")) prefs.putUChar("widgetMode", constrain((int)settings["widgetMode"], 0, 2));
+    if (settings.containsKey("clockStyle")) prefs.putUChar("clockStyle", constrain((int)settings["clockStyle"], 0, 3));
+    if (settings.containsKey("mouseSensitivity")) prefs.putInt("mouseSens", constrain((int)settings["mouseSensitivity"], 1, 10));
+    if (settings.containsKey("companionLandscape")) prefs.putBool("compLand", settings["companionLandscape"].as<bool>());
+    if (settings.containsKey("wifiYield")) prefs.putBool("wifiYield", settings["wifiYield"].as<bool>());
+    if (settings.containsKey("timerDuration")) prefs.putUInt("timerDur", constrain((uint32_t)settings["timerDuration"], 1UL, 86400UL));
+    if (settings.containsKey("monitorVisible")) prefs.putBool("monitor", settings["monitorVisible"].as<bool>());
+    if (settings.containsKey("focusMode")) prefs.putBool("focus", settings["focusMode"].as<bool>());
+    if (settings.containsKey("brightness")) prefs.putUChar("bright", constrain((int)settings["brightness"], 20, 255));
+    if (settings.containsKey("accent")) prefs.putUInt("accent", (uint32_t)settings["accent"] & 0xFFFFFF);
+    if (settings.containsKey("wallpaper")) prefs.putUInt("wallpaper", (uint32_t)settings["wallpaper"] & 0xFFFFFF);
+    if (settings.containsKey("use24Hour")) prefs.putBool("24h", settings["use24Hour"].as<bool>());
+    if (settings.containsKey("animations")) prefs.putBool("anim", settings["animations"].as<bool>());
+    if (settings.containsKey("screenUpsideDown")) prefs.putBool("screenFlip", settings["screenUpsideDown"].as<bool>());
+    prefs.end();
+    webServer.send(200, "application/json", "{\"ok\":true,\"message\":\"Settings imported. Restarting to apply all settings.\"}");
+    webRebootPending = true;
+  });
+
+  // Lotus Share rendezvous endpoints. These exchange only SDP pairing data; file bytes
+  // are carried directly by the browsers' encrypted WebRTC DataChannel.
+  webServer.on("/api/share/peers", HTTP_GET, [](){
+    shareExpirePeers();
+    DynamicJsonDocument doc(1024);
+    JsonArray peers = doc.createNestedArray("peers");
+    for (uint8_t i = 0; i < SHARE_PEER_CAPACITY; ++i) {
+      if (!sharePeers[i].active) continue;
+      JsonObject p = peers.createNestedObject();
+      p["id"] = sharePeers[i].id;
+      p["name"] = sharePeers[i].name;
+    }
+    String json; serializeJson(doc, json); webServer.send(200, "application/json", json);
+  });
+  webServer.on("/api/share/join", HTTP_POST, [](){
+    String id = webServer.arg("id"); String name = webServer.arg("name"); name.trim();
+    if (!shareValidId(id) || !name.length()) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid peer ID or name\"}"); return;
+    }
+    shareExpirePeers();
+    int slot = shareFindPeer(id);
+    if (slot < 0) {
+      for (uint8_t i = 0; i < SHARE_PEER_CAPACITY; ++i) if (!sharePeers[i].active) { slot = i; break; }
+    }
+    if (slot < 0) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Peer list is full\"}"); return; }
+    strlcpy(sharePeers[slot].id, id.c_str(), sizeof(sharePeers[slot].id));
+    strlcpy(sharePeers[slot].name, name.substring(0, 31).c_str(), sizeof(sharePeers[slot].name));
+    sharePeers[slot].lastSeen = millis(); sharePeers[slot].active = true;
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/ping", HTTP_POST, [](){
+    String id = webServer.arg("id"); int slot = shareFindPeer(id);
+    if (slot < 0) { webServer.send(404, "application/json", "{\"ok\":false}"); return; }
+    sharePeers[slot].lastSeen = millis(); webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/leave", HTTP_POST, [](){
+    String id = webServer.arg("id"); int slot = shareFindPeer(id);
+    if (slot >= 0) sharePeers[slot].active = false;
+    for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i)
+      if (shareSignals[i].used && (id == shareSignals[i].from || id == shareSignals[i].to)) { free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false; }
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/signal", HTTP_POST, [](){
+    String from = webServer.arg("from"), to = webServer.arg("to");
+    String type = webServer.arg("type"), data = webServer.arg("data");
+    if (shareFindPeer(from) < 0 || shareFindPeer(to) < 0 ||
+        (type != "offer" && type != "answer") || !data.length() ||
+        data.length() >= SHARE_SIGNAL_DATA_CAPACITY) {
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Invalid or oversized pairing message\"}"); return;
+    }
+    int slot = -1;
+    for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
+      if (shareSignals[i].used && (uint32_t)(millis() - shareSignals[i].createdAt) > 20000UL) { free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false; }
+      if (!shareSignals[i].used && slot < 0) slot = i;
+    }
+    if (slot < 0) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Pairing queue busy; retry\"}"); return; }
+    strlcpy(shareSignals[slot].from, from.c_str(), sizeof(shareSignals[slot].from));
+    strlcpy(shareSignals[slot].to, to.c_str(), sizeof(shareSignals[slot].to));
+    char *signalCopy = (char *)malloc(data.length() + 1);
+    if (!signalCopy) { webServer.send(503, "application/json", "{\"ok\":false,\"message\":\"Not enough memory for pairing message\"}"); return; }
+    memcpy(signalCopy, data.c_str(), data.length() + 1);
+    strlcpy(shareSignals[slot].type, type.c_str(), sizeof(shareSignals[slot].type));
+    shareSignals[slot].data = signalCopy;
+    shareSignals[slot].createdAt = millis(); shareSignals[slot].used = true;
+    webServer.send(200, "application/json", "{\"ok\":true}");
+  });
+  webServer.on("/api/share/poll", HTTP_GET, [](){
+    String id = webServer.arg("id");
+    if (shareFindPeer(id) < 0) { webServer.send(404, "application/json", "{\"messages\":[]}"); return; }
+    DynamicJsonDocument doc(28672); JsonArray messages = doc.createNestedArray("messages");
+    for (uint8_t i = 0; i < SHARE_SIGNAL_CAPACITY; ++i) {
+      if (!shareSignals[i].used || id != shareSignals[i].to) continue;
+      JsonObject m = messages.createNestedObject();
+      m["from"] = shareSignals[i].from; m["type"] = shareSignals[i].type; m["data"] = (const char *)shareSignals[i].data;
+      free(shareSignals[i].data); shareSignals[i].data = nullptr; shareSignals[i].used = false;
+    }
+    String json; serializeJson(doc, json); webServer.send(200, "application/json", json);
+  });
+
+  webServer.begin(); webUiStarted=true;
+  Serial.printf("DIY Phone Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
+}
+static void handleWebActions(){
+  if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);saveAllSettings();}
+  int a=webAction;webAction=0;
+  switch(a){case 1:showHome();break;case 2:showWifi();break;case 3:showBluetooth();break;case 4:showClock();break;case 5:showCompanion();break;case 6:showWeather();break;case 7:showSystemMonitor();break;}
+  if(webRebootPending){webRebootPending=false;delay(250);ESP.restart();}
+}
+static bool githubGet(const String &url, String &payload) {
+  WiFiClientSecure client;
+  client.setInsecure(); // Public repository metadata only; no credentials are sent.
+  HTTPClient http;
+  http.setTimeout(7000);
+  if (!http.begin(client, url)) return false;
+  http.addHeader("Accept", "application/vnd.github+json");
+  http.addHeader("User-Agent", "DIY-Phone-CYD");
+  int code = http.GET();
+  bool ok = code == HTTP_CODE_OK;
+  if (ok) payload = http.getString();
+  http.end();
+  return ok;
+}
+static void githubPollTask(void *parameter) {
+  (void)parameter;
+    // Clear before doing work so a refresh requested during the poll is not lost.
+    githubRefreshRequested = false;
+    if (WiFi.isConnected()) {
+      String commitsJson, runsJson;
+      char nextLines[5][92] = {{0}};
+      uint8_t nextCount = 0;
+      char buildLine[72] = "GITHUB · API UNAVAILABLE";
+      char buildDetail[112] = "Could not load repository status";
+      if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/commits?per_page=5", commitsJson)) {
+        DynamicJsonDocument commitsDoc(18000);
+        if (deserializeJson(commitsDoc, commitsJson) == DeserializationError::Ok && commitsDoc.is<JsonArray>()) {
+          for (JsonObject item : commitsDoc.as<JsonArray>()) {
+            if (nextCount >= 5) break;
+            const char *message = item["commit"]["message"] | "Commit";
+            const char *sha = item["sha"] | "";
+            String firstLine(message); int nl=firstLine.indexOf('\n'); if(nl>=0) firstLine=firstLine.substring(0,nl);
+            String line=firstLine;
+            if(strlen(sha)>=7) line += " · " + String(sha).substring(0,7);
+            strncpy(nextLines[nextCount],line.c_str(),sizeof(nextLines[nextCount])-1);
+            nextCount++;
+          }
+        }
+      }
+      if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/actions/runs?per_page=5", runsJson)) {
+        DynamicJsonDocument runsDoc(18000);
+        if (deserializeJson(runsDoc, runsJson) == DeserializationError::Ok) {
+          JsonArray runs=runsDoc["workflow_runs"].as<JsonArray>();
+          if (!runs.isNull() && runs.size()) {
+            JsonObject run=runs[0];
+            uint32_t runId=run["id"] | 0;
+            const char *status=run["status"] | "unknown";
+            const char *conclusion=run["conclusion"] | "";
+            const char *name=run["name"] | "Workflow";
+            String state=status;
+            String step="Waiting for job details";
+            String jobName="";
+            if (String(status)=="completed") {
+              state=String(conclusion).length()?String(conclusion):"completed";
+              step=state=="success"?"All steps passed":state=="failure"?"A workflow step failed":state;
+            }
+            if (runId && (String(status)!="completed" || state=="failure")) {
+              String jobsJson;
+              if (githubGet("https://api.github.com/repos/beluuwuleo1/Diy-phone/actions/runs/"+String(runId)+"/jobs?per_page=20",jobsJson)) {
+                DynamicJsonDocument jobsDoc(18000);
+                if (deserializeJson(jobsDoc,jobsJson)==DeserializationError::Ok) {
+                  JsonArray jobs=jobsDoc["jobs"].as<JsonArray>();
+                  for(JsonObject job:jobs) {
+                    const char *jobStatus=job["status"] | "";
+                    const char *jobConclusion=job["conclusion"] | "";
+                    if(String(jobStatus)=="in_progress") {
+                      jobName=job["name"] | "Build job";
+                      JsonArray steps=job["steps"].as<JsonArray>();
+                      for(JsonObject st:steps) if(String((const char *)(st["status"] | ""))=="in_progress") { step=st["name"] | "Running step"; break; }
+                      break;
+                    }
+                    if(String(jobConclusion)=="failure" && jobName.length()==0) {
+                      jobName=job["name"] | "Failed job";
+                      JsonArray steps=job["steps"].as<JsonArray>();
+                      for(JsonObject st:steps) if(String((const char *)(st["conclusion"] | ""))=="failure") { step=String("Failed: ")+(const char *)(st["name"] | "step"); break; }
+                      state="failure";
+                    }
+                  }
+                }
+              }
+            }
+            String upper=state; upper.toUpperCase();
+            String line="GITHUB · "+upper;
+            if(jobName.length()) line += " · "+jobName;
+            String detail=String(name)+" · "+step;
+            strncpy(buildLine,line.c_str(),sizeof(buildLine)-1);
+            strncpy(buildDetail,detail.c_str(),sizeof(buildDetail)-1);
+          } else {
+            strncpy(buildLine,"GITHUB · NO WORKFLOWS",sizeof(buildLine)-1);
+            strncpy(buildDetail,"No GitHub Actions runs found",sizeof(buildDetail)-1);
+          }
+        }
+      }
+      portENTER_CRITICAL(&githubMux);
+      strncpy(githubBuildLine,buildLine,sizeof(githubBuildLine)-1); githubBuildLine[sizeof(githubBuildLine)-1]=0;
+      strncpy(githubBuildDetail,buildDetail,sizeof(githubBuildDetail)-1); githubBuildDetail[sizeof(githubBuildDetail)-1]=0;
+      githubCommitCount=nextCount;
+      for(uint8_t i=0;i<5;i++){strncpy(githubCommitLines[i],nextLines[i],sizeof(githubCommitLines[i])-1);githubCommitLines[i][sizeof(githubCommitLines[i])-1]=0;}
+      portEXIT_CRITICAL(&githubMux);
+    } else {
+      portENTER_CRITICAL(&githubMux);
+      strncpy(githubBuildLine,"GITHUB · WIFI OFFLINE",sizeof(githubBuildLine)-1);
+      strncpy(githubBuildDetail,"Connect Wi-Fi to load GitHub updates",sizeof(githubBuildDetail)-1);
+      portEXIT_CRITICAL(&githubMux);
+    }
+    githubPollRunning = false;
+    vTaskDelete(nullptr);
+}
+static void showGithubLive() {
+  githubRefreshRequested = true;
+  clearBody();
+  makeLabel(body,"GitHub LIVE",19);
+  char status[72],detail[112],commits[5][92]; uint8_t count;
+  portENTER_CRITICAL(&githubMux);
+  strncpy(status,githubBuildLine,sizeof(status)-1); status[sizeof(status)-1]=0;
+  strncpy(detail,githubBuildDetail,sizeof(detail)-1); detail[sizeof(detail)-1]=0;
+  count=githubCommitCount;
+  for(uint8_t i=0;i<5;i++){strncpy(commits[i],githubCommitLines[i],sizeof(commits[i])-1);commits[i][sizeof(commits[i])-1]=0;}
+  portEXIT_CRITICAL(&githubMux);
+  uint32_t statusColor = strstr(status,"FAIL") ? RED : strstr(status,"SUCCESS") ? GREEN : 0xF2D35C;
+  makeLabel(body,status,13,statusColor);
+  makeLabel(body,detail,11,DIM);
+  makeLabel(body,"Recent commits · beluuwuleo1/Diy-phone",11,0xF2D35C);
+  if(!count) makeLabel(body,"Waiting for commit data...",10,DIM);
+  for(uint8_t i=0;i<count;i++) makeLabel(body,commits[i],10,WHITE);
+  makeButton(body,"Refresh",[](lv_event_t *){githubRefreshRequested=true;},nullptr,90,28);
+  makeButton(body,"Back",[](lv_event_t *){showHome();},nullptr,75,28);
+}
+static void showSpeedTest(){
+  clearBody();makeLabel(body,"Internet Speed Test",19);
+  makeLabel(body,"Open the hosted Web UI on your phone to run the browser-based internet test.",12,DIM);
+  String address=WiFi.isConnected()?"http://"+WiFi.localIP().toString()+":80":"Connect Wi-Fi first";
+  makeLabel(body,address.c_str(),13,GREEN);
+  makeButton(body,"Back",[](lv_event_t*){showAppLauncher();},nullptr,90,30);
+}
+
+static const char *flipperAuthName(wifi_auth_mode_t auth) {
+  switch (auth) {
+    case WIFI_AUTH_OPEN: return "Open";
+    case WIFI_AUTH_WEP: return "WEP";
+    case WIFI_AUTH_WPA_PSK: return "WPA";
+    case WIFI_AUTH_WPA2_PSK: return "WPA2";
+    case WIFI_AUTH_WPA_WPA2_PSK: return "WPA/WPA2";
+    case WIFI_AUTH_WPA2_ENTERPRISE: return "WPA2 Enterprise";
+    default: return "Protected / other";
+  }
+}
+
+static void showFlipper0();
+
+static void flipperWifiScan() {
+  clearBody();
+  makeLabel(body, "flipper0 / Wi-Fi scanner", 17);
+  makeLabel(body, "Scanning nearby access points...", 11, DIM);
+  lv_timer_handler();
+  int count = WiFi.scanNetworks(false, true);
+  clearBody();
+  makeLabel(body, "Wi-Fi Scanner + Analyzer", 17);
+  if (count <= 0) {
+    makeLabel(body, count == 0 ? "No networks found." : "Scan failed.", 12, DIM);
+  } else {
+    const int shown = min(count, 20);
+    for (int i = 0; i < shown; ++i) {
+      String ssid = WiFi.SSID(i);
+      if (!ssid.length()) ssid = "(hidden network)";
+      String line = ssid + "  " + String(WiFi.RSSI(i)) + "dBm";
+      line += "  CH " + String(WiFi.channel(i));
+      line += "  " + String(flipperAuthName(WiFi.encryptionType(i)));
+      makeLabel(body, line.c_str(), 10, WiFi.RSSI(i) > -65 ? GREEN : DIM);
+    }
+    if (count > shown) makeLabel(body, "Showing first 20 networks.", 10, DIM);
+    makeLabel(body, "Signal guide: closer to 0 dBm = stronger.", 10, DIM);
+  }
+  WiFi.scanDelete();
+  makeButton(body, "Rescan", [](lv_event_t *) { flipperWifiScan(); }, nullptr, 90, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void flipperNetworkInfo() {
+  clearBody();
+  makeLabel(body, "Wi-Fi Network Info", 18);
+  if (!WiFi.isConnected()) {
+    makeLabel(body, "Not connected to Wi-Fi.", 12, DIM);
+  } else {
+    String line = "SSID: " + WiFi.SSID(); makeLabel(body, line.c_str(), 12);
+    line = "IP: " + WiFi.localIP().toString(); makeLabel(body, line.c_str(), 12, GREEN);
+    line = "Gateway: " + WiFi.gatewayIP().toString(); makeLabel(body, line.c_str(), 12);
+    line = "DNS 1: " + WiFi.dnsIP(0).toString(); makeLabel(body, line.c_str(), 12);
+    line = "DNS 2: " + WiFi.dnsIP(1).toString(); makeLabel(body, line.c_str(), 12);
+    line = "Signal: " + String(WiFi.RSSI()) + " dBm"; makeLabel(body, line.c_str(), 12);
+  }
+  makeButton(body, "Refresh", [](lv_event_t *) { flipperNetworkInfo(); }, nullptr, 90, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void flipperEvilTwinCheck() {
+  clearBody();
+  makeLabel(body, "Duplicate AP Check", 17);
+  makeLabel(body, "Passive scan · heuristic only", 10, DIM);
+  lv_timer_handler();
+  int count = WiFi.scanNetworks(false, true);
+  if (count <= 0) {
+    makeLabel(body, "No scan results available.", 12, DIM);
+  } else {
+    bool found = false;
+    const int shown = min(count, 20);
+    for (int i = 0; i < shown; ++i) {
+      String name = WiFi.SSID(i);
+      if (!name.length()) continue;
+      for (int j = i + 1; j < shown; ++j) {
+        if (name == WiFi.SSID(j)) {
+          found = true;
+          String line = "Same SSID: " + name;
+          makeLabel(body, line.c_str(), 11, 0xF2D35C);
+          line = "CH " + String(WiFi.channel(i)) + " / " + String(WiFi.channel(j));
+          makeLabel(body, line.c_str(), 10, DIM);
+          bool mismatch = WiFi.encryptionType(i) != WiFi.encryptionType(j);
+          makeLabel(body, mismatch ? "WARNING: security differs" : "Multiple APs; may be normal mesh",
+                    10, mismatch ? RED : DIM);
+        }
+      }
+    }
+    if (!found) makeLabel(body, "No duplicate SSIDs seen.", 12, GREEN);
+    if (count > shown) makeLabel(body, "Analysis limited to first 20 networks.", 10, DIM);
+    makeLabel(body, "A duplicate SSID is not proof of an evil twin. Verify the BSSID and router.", 10, DIM);
+  }
+  WiFi.scanDelete();
+  makeButton(body, "Scan again", [](lv_event_t *) { flipperEvilTwinCheck(); }, nullptr, 105, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void flipperBleScan() {
+  clearBody();
+  makeLabel(body, "BLE Scanner / Explorer", 17);
+  makeLabel(body, "Scanning nearby advertisements...", 10, DIM);
+  lv_timer_handler();
+  if (!btEnabled) startHidPeripheral();
+  BLEScan *scan = BLEDevice::getScan();
+  scan->setActiveScan(true);
+  BLEScanResults results = scan->start(4, false);
+  clearBody();
+  makeLabel(body, "BLE Scanner / Explorer", 17);
+  int count = results.getCount();
+  if (!count) makeLabel(body, "No BLE devices found.", 12, DIM);
+  for (int i = 0; i < count && i < 10; ++i) {
+    BLEAdvertisedDevice d = results.getDevice(i);
+    String name = d.haveName() ? String(d.getName().c_str()) : String("(unnamed)");
+    String line = name + "  " + String(d.getRSSI()) + "dBm";
+    makeLabel(body, line.c_str(), 11, WHITE);
+    line = String(d.getAddress().toString().c_str());
+    if (d.haveServiceUUID()) line += "  UUID: " + String(d.getServiceUUID().toString().c_str());
+    else line += "  No service UUID in advertisement";
+    makeLabel(body, line.c_str(), 9, DIM);
+  }
+  scan->clearResults();
+  makeLabel(body, "Only advertised data is shown; private services may not be visible.", 9, DIM);
+  makeButton(body, "Rescan", [](lv_event_t *) { flipperBleScan(); }, nullptr, 90, 28);
+  makeButton(body, "Back", [](lv_event_t *) { showFlipper0(); }, nullptr, 80, 28);
+}
+
+static void showFlipper0() {
+  clearBody();
+  makeLabel(body, "flipper0", 22, 0x8EE0BD);
+  makeLabel(body, "Wireless diagnostics · passive tools", 11, DIM);
+  makeButton(body, "Wi-Fi Scanner + Analyzer", [](lv_event_t *) { flipperWifiScan(); }, nullptr, 205, 31);
+  makeButton(body, "Wi-Fi Network Info", [](lv_event_t *) { flipperNetworkInfo(); }, nullptr, 205, 31);
+  makeButton(body, "BLE Scanner / Explorer", [](lv_event_t *) { flipperBleScan(); }, nullptr, 205, 31);
+  makeButton(body, "Duplicate AP Detector", [](lv_event_t *) { flipperEvilTwinCheck(); }, nullptr, 205, 31);
+  makeLabel(body, "Deauth + BLE spam are not included: they disrupt other devices.", 10, 0xF2D35C);
+  makeLabel(body, "CYD has Wi-Fi + BLE built in; no extra radio module needed.", 10, DIM);
+  makeButton(body, "Back to Apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 28);
+}
+
+static void showRemoteControlCode() {
+  clearBody();
+  char pin[8]; snprintf(pin,sizeof(pin),"%06lu",(unsigned long)remotePairPin);
+  makeLabel(body,"Remote screen pairing",18);
+  makeLabel(body,"Enter this code in the Web UI:",12,DIM);
+  makeLabel(body,pin,32,0x8EE0BD);
+  makeLabel(body,"Keep this code private. It grants live screen viewing and touch control.",10,0xF2D35C);
+  makeButton(body,"Back to Apps",[](lv_event_t *){showAppLauncher();},nullptr,120,30);
+}
+
+static void styleMinimalPage() {
+  lv_obj_set_style_bg_color(body, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_all(body, 8, 0);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
+}
+
+static void styleMinimalButton(lv_obj_t *b) {
+  lv_obj_set_style_bg_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x111111), 0);
+  lv_obj_set_style_border_width(b, 1, 0);
+  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0x111111), 0);
+}
+
+static void showAppLauncher() {
+  clearBody();
+  styleMinimalPage();
+  makeLabel(body, "Apps page", 28, 0x111111);
+  lv_obj_t *timer = makeButton(body, "25\nPOMODORO TIMER", [](lv_event_t *) { showPomodoro(); }, nullptr, 132, 112);
+  lv_obj_set_pos(timer, 8, 52);
+  styleMinimalButton(timer);
+  lv_obj_t *timerText = lv_obj_get_child(timer, 0);
+  lv_obj_set_style_text_font(timerText, &lv_font_montserrat_20, 0);
+  lv_obj_t *more = makeLabel(body, "Some more apps", 20, 0x111111);
+  lv_obj_set_pos(more, 154, 92);
+  const char *names[] = {"Clock", "Weather", "AI", "Companion", "Monitor", "Remote"};
+  lv_event_cb_t callbacks[] = {
+    [](lv_event_t *) { showClock(); },
+    [](lv_event_t *) { showWeather(); },
+    [](lv_event_t *) { showAIApp(); },
+    [](lv_event_t *) { showCompanion(); },
+    [](lv_event_t *) { showSystemMonitor(); },
+    [](lv_event_t *) { showRemoteControlCode(); }
+  };
+  for (uint8_t i = 0; i < 6; ++i) {
+    lv_obj_t *b = makeButton(body, names[i], callbacks[i], nullptr, 88, 30);
+    lv_obj_set_pos(b, 8 + (i % 3) * 100, 174 + (i / 3) * 36);
+    styleMinimalButton(b);
+  }
+}
+
 static void showHome() {
   clearBody();
   styleMinimalPage();
