@@ -1964,7 +1964,7 @@ static void showHome() {
   // Minimal home layout inspired by the supplied mockup.
   struct tm ti;
   char timeBuf[16] = "--:--";
-  if (getLocalTime(&ti, 10)) strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%I:%M%p" : "%H:%M", &ti);
+  if (getLocalTime(&ti, 10)) strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M%p", &ti);
   lv_obj_t *wifi = makeLabel(body, WiFi.isConnected() ? "Wi-Fi" : "Wi-Fi off", 14, 0x111111);
   lv_obj_set_pos(wifi, 8, 4);
   lv_obj_t *bt = makeLabel(body, btEnabled ? "Bluetooth" : "BT off", 14, 0x111111);
