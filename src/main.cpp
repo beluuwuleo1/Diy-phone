@@ -6,6 +6,7 @@
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
 #include <time.h>
+#include <sys/time.h>
 #include <TFT_eSPI.h>
 #include <XPT2046_Touchscreen.h>
 #include <lvgl.h>
@@ -66,6 +67,8 @@ static BLECharacteristic *keyReport = nullptr;
 static BLECharacteristic *mouseReport = nullptr;
 static BLECharacteristic *consumerReport = nullptr;
 static uint8_t clockFace = 0;
+static int manualHour = 12;
+static int manualMinute = 0;
 static uint32_t stopwatchStart = 0;
 static bool stopwatchRunning = false;
 static uint32_t timerSeconds = 0;
@@ -181,6 +184,7 @@ static void handleWebActions();
 static void showWifi();
 static void showBluetooth();
 static void showClock();
+static void showManualTime();
 static void showNetworkPause();
 static void showCompanion();
 static void showYTMusicRemote();
@@ -377,7 +381,7 @@ refresh();loadGithub();loadAI();setInterval(refresh,3000);setInterval(loadGithub
 )DIYHTML";;
 
 static void setBlackStyle(lv_obj_t *obj) {
-  lv_obj_set_style_bg_color(obj, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(obj, lv_color_hex(0xF3F6FC), 0);
   lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
   lv_obj_set_style_text_color(obj, lv_color_hex(0xFFFFFF), 0);
 }
@@ -394,7 +398,7 @@ static void clearBody() {
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
-  lv_obj_set_style_bg_color(body, lv_color_hex(wallpaperColor), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(0x0B111D), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(body, 0, 0);
   lv_obj_set_style_pad_all(body, 8, 0);
@@ -773,7 +777,7 @@ static void showWebUiInfo() {
   if (WiFi.isConnected()) {
     if (!webUiStarted) startWebUi();
     String address = "http://" + WiFi.localIP().toString() + "/";
-    lv_obj_t *ready = makeLabel(body, "Open this address on a device on the same Wi-Fi:", 12, 0x111111);
+    lv_obj_t *ready = makeLabel(body, "Open this address on a device on the same Wi-Fi:", 12, 0xF3F6FC);
     lv_obj_set_pos(ready, 8, 48);
     lv_obj_t *url = makeLabel(body, address.c_str(), 16, 0x111111);
     lv_obj_set_pos(url, 8, 82);
@@ -1052,37 +1056,100 @@ static void clockTick(lv_timer_t *) {
   setStatus();
 }
 
+static void adjustManualTime(lv_event_t *e) {
+  const intptr_t delta = (intptr_t)lv_event_get_user_data(e);
+  if (delta >= 100) manualMinute = (manualMinute + (int)(delta - 100) + 60) % 60;
+  else if (delta <= -100) manualMinute = (manualMinute - (int)(-delta - 100) + 60) % 60;
+  else manualHour = (manualHour + (int)delta + 24) % 24;
+  showManualTime();
+}
+
+static void applyManualTime(lv_event_t *) {
+  struct tm ti = {};
+  if (!getLocalTime(&ti, 5)) { ti.tm_year = 126; ti.tm_mon = 0; ti.tm_mday = 1; }
+  ti.tm_hour = manualHour;
+  ti.tm_min = manualMinute;
+  ti.tm_sec = 0;
+  ti.tm_isdst = -1;
+  const time_t epoch = mktime(&ti);
+  struct timeval tv = { epoch, 0 };
+  settimeofday(&tv, nullptr);
+  prefs.begin("diy-phone", false);
+  prefs.putLong64("manualEpoch", (int64_t)epoch);
+  prefs.end();
+  showClock();
+}
+
+static void showManualTime() {
+  clearBody();
+  styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "Set time manually", 20, 0xF3F6FC);
+  lv_obj_set_pos(title, 8, 6);
+  char value[16];
+  snprintf(value, sizeof(value), "%02d:%02d", manualHour, manualMinute);
+  lv_obj_t *clock = makeLabel(body, value, 32, 0xFFFFFF);
+  lv_obj_set_width(clock, SCREEN_W - 24);
+  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_pos(clock, 12, 48);
+  lv_obj_t *hourLabel = makeLabel(body, "HOUR", 11, DIM);
+  lv_obj_set_pos(hourLabel, 48, 84);
+  lv_obj_t *hourMinus = makeButton(body, "-", adjustManualTime, (void *)(intptr_t)-1, 54, 38);
+  lv_obj_set_pos(hourMinus, 34, 102); styleMinimalButton(hourMinus);
+  lv_obj_t *hourPlus = makeButton(body, "+", adjustManualTime, (void *)(intptr_t)1, 54, 38);
+  lv_obj_set_pos(hourPlus, 94, 102); styleMinimalButton(hourPlus);
+  lv_obj_t *minLabel = makeLabel(body, "MINUTE", 11, DIM);
+  lv_obj_set_pos(minLabel, 190, 84);
+  lv_obj_t *minMinus = makeButton(body, "-", adjustManualTime, (void *)(intptr_t)-101, 54, 38);
+  lv_obj_set_pos(minMinus, 176, 102); styleMinimalButton(minMinus);
+  lv_obj_t *minPlus = makeButton(body, "+", adjustManualTime, (void *)(intptr_t)101, 54, 38);
+  lv_obj_set_pos(minPlus, 236, 102); styleMinimalButton(minPlus);
+  lv_obj_t *apply = makeButton(body, "Apply time", applyManualTime, nullptr, 132, 38);
+  lv_obj_set_pos(apply, (SCREEN_W - 132) / 2, 154); styleMinimalButton(apply);
+  lv_obj_t *back = makeButton(body, "Cancel", [](lv_event_t *) { showClock(); }, nullptr, 100, 32);
+  lv_obj_set_pos(back, (SCREEN_W - 100) / 2, 198); styleMinimalButton(back);
+}
+
 static void showClock() {
   clearBody();
+  styleMinimalPage();
   struct tm ti;
-  char timeBuf[16] = "--:--:--", dateBuf[32] = "Waiting for NTP...";
-  if (getLocalTime(&ti, 10)) { strftime(timeBuf, sizeof(timeBuf), "%H:%M:%S", &ti); strftime(dateBuf, sizeof(dateBuf), "%a, %d %b %Y", &ti); }
-  if (clockFace == 0) {
-    lv_obj_t *l = makeLabel(body, timeBuf, 28); lv_obj_align(l, LV_ALIGN_CENTER, 0, -24);
-  } else if (clockFace == 1) {
-    lv_obj_t *l = makeLabel(body, timeBuf, 20); lv_obj_align(l, LV_ALIGN_CENTER, 0, -18);
-    makeLabel(body, "      . 12 .", 14, DIM);
-    makeLabel(body, "   9     +     3", 14, WHITE);
-    makeLabel(body, "      . 6 .", 14, DIM);
-  } else {
-    lv_obj_t *l = makeLabel(body, (String("> ") + timeBuf).c_str(), 20, GREEN); lv_obj_align(l, LV_ALIGN_CENTER, 0, -20);
-    makeLabel(body, "SYS.CLOCK // NTP SYNC", 12, GREEN);
+  char timeBuf[16] = "--:--:--", dateBuf[32] = "Waiting for time...";
+  if (getLocalTime(&ti, 10)) {
+    strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M:%S" : "%I:%M:%S %p", &ti);
+    strftime(dateBuf, sizeof(dateBuf), "%a, %d %b %Y", &ti);
   }
-  lv_obj_t *d = makeLabel(body, dateBuf, 13, DIM); lv_obj_align(d, LV_ALIGN_CENTER, 0, 20);
-  if (stopwatchRunning || timerRunning) {
-    clockExtraLabel = makeLabel(body, "", 12, GREEN);
-    lv_obj_align(clockExtraLabel, LV_ALIGN_CENTER, 0, 48);
-  }
-  String net = WiFi.isConnected() ? "Wi-Fi " + WiFi.localIP().toString() : "Wi-Fi offline";
-  lv_obj_t *n = makeLabel(body, net.c_str(), 11, DIM); lv_obj_align(n, LV_ALIGN_BOTTOM_MID, 0, -5);
-  makeButton(body, "Change face", nextClockEvent, nullptr, 90, 28);
-  makeButton(body, "Start 5-min timer", [](lv_event_t *) { timerDuration = 300; timerEpoch = millis()/1000; timerRunning = true; showClock(); }, nullptr, 112, 28);
-  makeButton(body, "Stop timer", [](lv_event_t *) { timerRunning = false; showClock(); }, nullptr, 90, 28);
-  makeButton(body, stopwatchRunning ? "Stopwatch: running" : "Start stopwatch", [](lv_event_t *) {
+  lv_obj_t *clock = makeLabel(body, timeBuf, 28, 0xFFFFFF);
+  lv_obj_set_width(clock, SCREEN_W - 20);
+  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_pos(clock, 10, 12);
+  lv_obj_t *date = makeLabel(body, dateBuf, 13, DIM);
+  lv_obj_set_width(date, SCREEN_W - 20);
+  lv_obj_set_style_text_align(date, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_set_pos(date, 10, 52);
+  lv_obj_t *manual = makeButton(body, "Set time manually", [](lv_event_t *) {
+    struct tm now;
+    if (getLocalTime(&now, 5)) { manualHour = now.tm_hour; manualMinute = now.tm_min; }
+    showManualTime();
+  }, nullptr, SCREEN_W - 32, 36);
+  lv_obj_set_pos(manual, 8, 82); styleMinimalButton(manual);
+  lv_obj_t *face = makeButton(body, "Change face", nextClockEvent, nullptr, 88, 32);
+  lv_obj_set_pos(face, 8, 128); styleMinimalButton(face);
+  lv_obj_t *timer = makeButton(body, "Start 5-min timer", [](lv_event_t *) {
+    timerDuration = 300; timerEpoch = millis()/1000; timerRunning = true; showClock();
+  }, nullptr, 128, 32);
+  lv_obj_set_pos(timer, 104, 128); styleMinimalButton(timer);
+  lv_obj_t *stop = makeButton(body, "Stop timer", [](lv_event_t *) { timerRunning = false; showClock(); }, nullptr, 88, 32);
+  lv_obj_set_pos(stop, 8, 168); styleMinimalButton(stop);
+  lv_obj_t *watch = makeButton(body, stopwatchRunning ? "Stop stopwatch" : "Start stopwatch", [](lv_event_t *) {
     if (!stopwatchRunning) { stopwatchStart = millis(); stopwatchRunning = true; }
     else stopwatchRunning = false;
     showClock();
-  }, nullptr, 140, 30);
+  }, nullptr, 150, 32);
+  lv_obj_set_pos(watch, 104, 168); styleMinimalButton(watch);
+  if (stopwatchRunning || timerRunning) {
+    clockExtraLabel = makeLabel(body, stopwatchRunning ? "Stopwatch running" : "Timer running", 12, GREEN);
+    lv_obj_set_pos(clockExtraLabel, 8, 208);
+  }
 }
 
 static bool callRouter(LabDevice &d, bool block) {
@@ -1988,9 +2055,10 @@ static void showRemoteControlCode() {
 }
 
 static void styleMinimalPage() {
-  lv_obj_set_style_bg_color(body, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(0x0B111D), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
-  lv_obj_set_style_pad_all(body, 8, 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(0xF3F6FC), 0);
+  lv_obj_set_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
