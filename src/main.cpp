@@ -185,6 +185,9 @@ static void showYTMusicRemote();
 static void showControlCenter();
 static void showSystemMonitor();
 static void showSettings();
+static void showWebUiInfo();
+static void showMoreSettings();
+static void showPomodoro();
 static void showWeather();
 static void showFacePicker();
 static void showAppLauncher();
@@ -730,50 +733,143 @@ static void saveAccent(uint32_t color) {
   prefs.begin("diy-phone", false); prefs.putUInt("accent", accentColor); prefs.end();
 }
 
+static void showWebUiInfo() {
+  clearBody();
+  styleMinimalPage();
+  makeLabel(body, "Web UI", 26, 0x111111);
+  if (WiFi.isConnected()) {
+    if (!webUiStarted) startWebUi();
+    String address = "http://" + WiFi.localIP().toString() + "/";
+    lv_obj_t *ready = makeLabel(body, "Open this address on a device on the same Wi-Fi:", 12, 0x111111);
+    lv_obj_set_pos(ready, 8, 48);
+    lv_obj_t *url = makeLabel(body, address.c_str(), 16, 0x111111);
+    lv_obj_set_pos(url, 8, 82);
+    makeLabel(body, "Web server: running on port 80", 12, 0x23834B);
+  } else {
+    makeLabel(body, "Connect to Wi-Fi first to start the Web UI.", 14, 0x111111);
+    lv_obj_t *wifi = makeButton(body, "Open Wi-Fi settings", [](lv_event_t *) { showWifi(); }, nullptr, 160, 34);
+    styleMinimalButton(wifi);
+  }
+  lv_obj_t *back = makeButton(body, "Back to Settings", [](lv_event_t *) { showSettings(); }, nullptr, 140, 30);
+  lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -2);
+  styleMinimalButton(back);
+}
+
 static void showSettings() {
   clearBody();
-  makeLabel(body, "Personalization", 20);
-  makeLabel(body, "Accent color", 13, DIM);
+  styleMinimalPage();
+  makeLabel(body, "Setting", 28, 0x111111);
+  lv_obj_t *bt = makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, SCREEN_W - 28, 38);
+  lv_obj_set_pos(bt, 8, 52); styleMinimalButton(bt);
+  lv_obj_t *wifi = makeButton(body, "Wifi", [](lv_event_t *) { showWifi(); }, nullptr, SCREEN_W - 28, 38);
+  lv_obj_set_pos(wifi, 8, 98); styleMinimalButton(wifi);
+  lv_obj_t *web = makeButton(body, "Web UI", [](lv_event_t *) { showWebUiInfo(); }, nullptr, SCREEN_W - 28, 38);
+  lv_obj_set_pos(web, 8, 144); styleMinimalButton(web);
+  lv_obj_t *more = makeButton(body, "Some more", [](lv_event_t *) { showMoreSettings(); }, nullptr, SCREEN_W - 28, 38);
+  lv_obj_set_pos(more, 8, 190); styleMinimalButton(more);
+}
+
+static void showPomodoro() {
+  clearBody();
+  styleMinimalPage();
+  makeLabel(body, "Pomodoro timer", 22, 0x111111);
+  lv_obj_t *time = makeLabel(body, timerRunning ? "Running" : "25:00", 28, 0x111111);
+  lv_obj_align(time, LV_ALIGN_CENTER, 0, -28);
+  clockExtraLabel = time;
+  if (!timerRunning) {
+    lv_obj_t *start = makeButton(body, "Start 25 min", [](lv_event_t *) {
+      timerDuration = 25 * 60;
+      timerEpoch = millis() / 1000;
+      timerRunning = true;
+      showPomodoro();
+    }, nullptr, 130, 34);
+    lv_obj_align(start, LV_ALIGN_CENTER, 0, 28); styleMinimalButton(start);
+  } else {
+    lv_obj_t *stop = makeButton(body, "Stop", [](lv_event_t *) { timerRunning = false; showPomodoro(); }, nullptr, 90, 34);
+    lv_obj_align(stop, LV_ALIGN_CENTER, 0, 28); styleMinimalButton(stop);
+  }
+  lv_obj_t *back = makeButton(body, "Back to apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 28);
+  lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -2); styleMinimalButton(back);
+}
+static void showMoreSettings() {
+  clearBody();
+
+  // Use explicit coordinates instead of nested LVGL flex containers.
+  // This keeps every control separated on the 320x240 CYD and allows
+  // the page to scroll vertically when the full list is taller than the screen.
+  lv_obj_set_layout(body, LV_LAYOUT_NONE);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
+  lv_obj_set_style_pad_all(body, 8, 0);
+
+  lv_obj_t *title = makeLabel(body, "Some more", 20);
+  lv_obj_set_pos(title, 8, 5);
+
+  lv_obj_t *accentTitle = makeLabel(body, "Accent color", 13, DIM);
+  lv_obj_set_pos(accentTitle, 8, 34);
   const uint32_t colors[] = {0x3478F6, 0x13A889, 0xA45CE6, 0xE58B35, 0xE45D78, 0xE8EAF0};
   const char *names[] = {"Blue", "Mint", "Violet", "Amber", "Rose", "White"};
-  for (uint8_t i=0; i<6; ++i) {
-    makeButton(body, names[i], [](lv_event_t *e) {
+  for (uint8_t i = 0; i < 6; ++i) {
+    lv_obj_t *b = makeButton(body, names[i], [](lv_event_t *e) {
       saveAccent((uint32_t)(uintptr_t)lv_event_get_user_data(e));
       showSettings();
-    }, (void *)(uintptr_t)colors[i], 86, 30);
+    }, (void *)(uintptr_t)colors[i], 88, 28);
+    lv_obj_set_pos(b, 8 + (i % 3) * 96, 54 + (i / 3) * 34);
   }
-  makeLabel(body, "Background", 13, DIM);
+
+  lv_obj_t *wallTitle = makeLabel(body, "Background", 13, DIM);
+  lv_obj_set_pos(wallTitle, 8, 128);
   const uint32_t walls[] = {0x101827, 0x111318, 0x18243A, 0x251A30, 0x102923};
   const char *wallNames[] = {"Midnight", "Charcoal", "Ocean", "Plum", "Forest"};
-  for (uint8_t i=0; i<5; ++i) {
-    makeButton(body, wallNames[i], [](lv_event_t *e) {
+  for (uint8_t i = 0; i < 5; ++i) {
+    lv_obj_t *b = makeButton(body, wallNames[i], [](lv_event_t *e) {
       saveWallpaper((uint32_t)(uintptr_t)lv_event_get_user_data(e));
       showSettings();
-    }, (void *)(uintptr_t)walls[i], 86, 28);
+    }, (void *)(uintptr_t)walls[i], 88, 28);
+    lv_obj_set_pos(b, 8 + (i % 3) * 96, 148 + (i / 3) * 34);
   }
-  makeLabel(body, "Brightness", 13, DIM);
+
+  lv_obj_t *brightnessTitle = makeLabel(body, "Brightness", 13, DIM);
+  lv_obj_set_pos(brightnessTitle, 8, 222);
   lv_obj_t *slider = lv_slider_create(body);
-  lv_obj_set_width(slider, SCREEN_W - 36);
+  lv_obj_set_pos(slider, 10, 244);
+  lv_obj_set_size(slider, SCREEN_W - 38, 18);
   lv_slider_set_range(slider, 20, 255);
   lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
   lv_obj_add_event_cb(slider, [](lv_event_t *e) {
     backlightLevel = lv_slider_get_value((lv_obj_t *)lv_event_get_target(e));
     ledcWrite(7, backlightLevel);
-    prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
+    prefs.begin("diy-phone", false);
+    prefs.putUChar("bright", backlightLevel);
+    prefs.end();
   }, LV_EVENT_VALUE_CHANGED, nullptr);
-  makeButton(body, animationsEnabled ? "Animations: ON" : "Animations: OFF", [](lv_event_t *) {
-    animationsEnabled = !animationsEnabled;
-    prefs.begin("diy-phone", false); prefs.putBool("anim", animationsEnabled); prefs.end();
-    showSettings();
-  }, nullptr, 150, 30);
-  makeButton(body, use24Hour ? "Time format: 24-hour" : "Time format: 12-hour", [](lv_event_t *) {
-    use24Hour = !use24Hour;
-    prefs.begin("diy-phone", false); prefs.putBool("24h", use24Hour); prefs.end();
-    showSettings();
-  }, nullptr, 180, 32);
-  makeButton(body, "Back to home", [](lv_event_t *) { showHome(); }, nullptr, 120, 30);
-}
 
+  lv_obj_t *anim = makeButton(body, animationsEnabled ? "Animations: ON" : "Animations: OFF",
+    [](lv_event_t *) {
+      animationsEnabled = !animationsEnabled;
+      prefs.begin("diy-phone", false);
+      prefs.putBool("anim", animationsEnabled);
+      prefs.end();
+      showSettings();
+    }, nullptr, 138, 30);
+  lv_obj_set_pos(anim, 8, 274);
+
+  lv_obj_t *time = makeButton(body, use24Hour ? "24-hour time" : "12-hour time",
+    [](lv_event_t *) {
+      use24Hour = !use24Hour;
+      prefs.begin("diy-phone", false);
+      prefs.putBool("24h", use24Hour);
+      prefs.end();
+      showSettings();
+    }, nullptr, 138, 30);
+  lv_obj_set_pos(time, 154, 274);
+
+  lv_obj_t *back = makeButton(body, "Back to home", [](lv_event_t *) {
+    showHome();
+  }, nullptr, 120, 30);
+  lv_obj_set_pos(back, 8, 312);
+}
 static String weatherEncode(String value) {
   value.trim();
   value.replace(" ", "%20");
@@ -1843,97 +1939,81 @@ static void showRemoteControlCode() {
   makeButton(body,"Back to Apps",[](lv_event_t *){showAppLauncher();},nullptr,120,30);
 }
 
+static void styleMinimalPage() {
+  lv_obj_set_style_bg_color(body, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+  lv_obj_set_style_pad_all(body, 8, 0);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
+}
+
+static void styleMinimalButton(lv_obj_t *b) {
+  lv_obj_set_style_bg_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x111111), 0);
+  lv_obj_set_style_border_width(b, 1, 0);
+  lv_obj_set_style_radius(b, 8, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0x111111), 0);
+}
+
 static void showAppLauncher() {
   clearBody();
-  makeLabel(body, "Apps", 19);
-  makeButton(body,"Wi-Fi",[](lv_event_t *){showWifi();},nullptr,72,38);
-  makeButton(body,"Bluetooth",[](lv_event_t *){showBluetooth();},nullptr,82,38);
-  makeButton(body,"Clock",[](lv_event_t *){showClock();},nullptr,72,38);
-  makeButton(body,"Network",[](lv_event_t *){showNetworkPause();},nullptr,72,38);
-  makeButton(body,"Companion",[](lv_event_t *){showCompanion();},nullptr,92,38);
-  makeButton(body,"Weather",[](lv_event_t *){showWeather();},nullptr,72,38);
-  makeButton(body,"Monitor",[](lv_event_t *){showSystemMonitor();},nullptr,72,38);
-  makeButton(body,"Settings",[](lv_event_t *){showSettings();},nullptr,72,38);
-  makeButton(body,"YT Music",[](lv_event_t *){showYTMusicRemote();},nullptr,90,38);
-  makeButton(body,"AI Assistant",[](lv_event_t *){showAIApp();},nullptr,110,38);
-  makeButton(body,"Remote Control",[](lv_event_t *){showRemoteControlCode();},nullptr,125,38);
-  makeButton(body,"Speed Test",[](lv_event_t *){showSpeedTest();},nullptr,95,38);
-  makeButton(body,"Notifications",[](lv_event_t *){showNotifications();},nullptr,105,34);
-  makeButton(body,"flipper0",[](lv_event_t *){showFlipper0();},nullptr,95,38);
-  makeButton(body,"Home face",[](lv_event_t *){showHome();},nullptr,100,28);
+  styleMinimalPage();
+  makeLabel(body, "Apps page", 28, 0x111111);
+  lv_obj_t *timer = makeButton(body, "25\nPOMODORO TIMER", [](lv_event_t *) { showPomodoro(); }, nullptr, 132, 112);
+  lv_obj_set_pos(timer, 8, 52);
+  styleMinimalButton(timer);
+  lv_obj_t *timerText = lv_obj_get_child(timer, 0);
+  lv_obj_set_style_text_font(timerText, &lv_font_montserrat_20, 0);
+  lv_obj_t *more = makeLabel(body, "Some more apps", 20, 0x111111);
+  lv_obj_set_pos(more, 154, 92);
+  const char *names[] = {"Clock", "Weather", "AI", "Companion", "Monitor", "Remote"};
+  lv_event_cb_t callbacks[] = {
+    [](lv_event_t *) { showClock(); },
+    [](lv_event_t *) { showWeather(); },
+    [](lv_event_t *) { showAIApp(); },
+    [](lv_event_t *) { showCompanion(); },
+    [](lv_event_t *) { showSystemMonitor(); },
+    [](lv_event_t *) { showRemoteControlCode(); }
+  };
+  for (uint8_t i = 0; i < 6; ++i) {
+    lv_obj_t *b = makeButton(body, names[i], callbacks[i], nullptr, 88, 30);
+    lv_obj_set_pos(b, 8 + (i % 3) * 100, 174 + (i / 3) * 36);
+    styleMinimalButton(b);
+  }
 }
 static void showHome() {
   clearBody();
-  lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
-  lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_LONG_PRESSED, nullptr);
+  styleMinimalPage();
+  // Minimal home layout inspired by the supplied mockup.
   struct tm ti;
-  char timeBuf[16]="--:--", dateBuf[24]="Waiting for time";
-  if (getLocalTime(&ti,10)) {
-    strftime(timeBuf,sizeof(timeBuf),use24Hour?"%H:%M":"%I:%M %p",&ti);
-    strftime(dateBuf,sizeof(dateBuf),"%a, %d %b",&ti);
-  }
-  lv_obj_t *date=makeLabel(body,dateBuf,16,0xF2D35C);
-  homeDateLabel=date;
-  lv_obj_set_pos(date,8,4);
-  lv_obj_add_event_cb(date,homeGestureEvent,LV_EVENT_LONG_PRESSED,nullptr);
-  if (homeFace==0) {
-    lv_obj_t *clock=makeButton(body,timeBuf,[](lv_event_t *){showClock();},nullptr,145,72);
-    homeClockLabel=lv_obj_get_child(clock,0);
-    lv_obj_set_pos(clock,8,35);
-    lv_obj_set_style_bg_color(clock,lv_color_hex(0x111A28),0);
-    lv_obj_set_style_text_color(clock,lv_color_hex(homeFaceColor),0);
-    lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
-    lv_obj_t *musicTitle=makeLabel(body,"♫  PHONE MEDIA",10,0xF2D35C);
-    lv_obj_set_pos(musicTitle,8,116);
-    lv_obj_add_event_cb(musicTitle,[](lv_event_t *){showWidgetCustomizer(2);},LV_EVENT_LONG_PRESSED,nullptr);
-    lv_obj_t *musicStatus=makeLabel(body,bleConnected?"Phone connected":"Connect in Companion",9,DIM);
-    lv_obj_set_pos(musicStatus,8,132);
-    makeButton(body,"|◀",mediaButton,(void *)0x00B6,38,27);
-    lv_obj_set_pos(lv_obj_get_child(body,lv_obj_get_child_cnt(body)-1),8,151);
-    makeButton(body,"▶/Ⅱ",mediaButton,(void *)0x00CD,48,27);
-    lv_obj_set_pos(lv_obj_get_child(body,lv_obj_get_child_cnt(body)-1),50,151);
-    makeButton(body,"▶|",mediaButton,(void *)0x00B5,38,27);
-    lv_obj_set_pos(lv_obj_get_child(body,lv_obj_get_child_cnt(body)-1),102,151);
-    makeButton(body,"Vol+",mediaButton,(void *)0x00E9,42,24);
-    lv_obj_set_pos(lv_obj_get_child(body,lv_obj_get_child_cnt(body)-1),8,181);
-    makeButton(body,"Vol-",mediaButton,(void *)0x00EA,42,24);
-    lv_obj_set_pos(lv_obj_get_child(body,lv_obj_get_child_cnt(body)-1),54,181);
-    makeButton(body,"Mute",mediaButton,(void *)0x00E2,42,24);
-    lv_obj_set_pos(lv_obj_get_child(body,lv_obj_get_child_cnt(body)-1),100,181);
-    lv_obj_t *weather=makeButton(body,"Weather",[](lv_event_t *){showWeather();},nullptr,126,48);
-    lv_obj_set_pos(weather,176,119);
-    lv_obj_set_style_bg_color(weather,lv_color_hex(0x111A28),0);
-    lv_obj_add_event_cb(weather,[](lv_event_t *){showWidgetCustomizer(1);},LV_EVENT_LONG_PRESSED,nullptr);
-    lv_obj_t *sub=makeLabel(body,homeClockStyle==2?"Analog-style":homeClockStyle==1?"Minimal clock":"Digital clock",12,DIM);
-    lv_obj_set_pos(sub,15,91);
-    lv_obj_t *widget=makeLabel(body,homeWidgetMode==0?weatherLocation.c_str():homeWidgetMode==1?"System status":"Date & calendar",11,DIM);
-    lv_obj_set_pos(widget,178,174);
-  } else if (homeFace==1) {
-    lv_obj_t *clock=makeLabel(body,timeBuf,42,homeFaceColor); homeClockLabel=clock; lv_obj_align(clock,LV_ALIGN_CENTER,0,-20);
-    lv_obj_t *d=makeLabel(body,dateBuf,14,0xF2D35C); lv_obj_align(d,LV_ALIGN_CENTER,0,30);
-    lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
-  } else if (homeFace==2) {
-    makeLabel(body,"WEATHER",12,0xF2D35C);
-    lv_obj_t *w=makeLabel(body,weatherLocation.c_str(),20,homeFaceColor); lv_obj_align(w,LV_ALIGN_CENTER,0,-12);
-    makeLabel(body,"Tap Weather app for forecast",11,DIM);
-  } else {
-    lv_obj_t *clock=makeLabel(body,timeBuf,36,homeFaceColor); homeClockLabel=clock; lv_obj_align(clock,LV_ALIGN_CENTER,0,-8);
-    lv_obj_t *d=makeLabel(body,dateBuf,12,DIM); lv_obj_align(d,LV_ALIGN_CENTER,0,27);
-    lv_obj_add_event_cb(clock,[](lv_event_t *){showWidgetCustomizer(0);},LV_EVENT_LONG_PRESSED,nullptr);
-  }
-  if (homeFace==0 && githubWidgetEnabled && !focusMode) {
-    githubHomeLabel=makeLabel(body,githubBuildLine,9,0x8EE0BD);
-    lv_obj_set_pos(githubHomeLabel,176,198);
-    lv_obj_set_width(githubHomeLabel,136);
-    lv_label_set_long_mode(githubHomeLabel,LV_LABEL_LONG_DOT);
-    lv_obj_add_flag(githubHomeLabel,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(githubHomeLabel,[](lv_event_t *){showGithubLive();},LV_EVENT_CLICKED,nullptr);
-    lv_obj_add_event_cb(githubHomeLabel,[](lv_event_t *){showWidgetCustomizer(3);},LV_EVENT_LONG_PRESSED,nullptr);
-  }
-  if (homeFace != 0) {
-    lv_obj_t *hint=makeLabel(body,"← faces   hold: customize   ↑ apps   ↓ controls",9,DIM);
-    lv_obj_align(hint,LV_ALIGN_BOTTOM_MID,0,-2);
-  }
+  char timeBuf[16] = "--:--";
+  if (getLocalTime(&ti, 10)) strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M%p", &ti);
+  lv_obj_t *wifi = makeLabel(body, WiFi.isConnected() ? "Wi-Fi" : "Wi-Fi off", 14, 0x111111);
+  lv_obj_set_pos(wifi, 8, 4);
+  lv_obj_t *bt = makeLabel(body, btEnabled ? "Bluetooth" : "BT off", 14, 0x111111);
+  lv_obj_set_pos(bt, 78, 4);
+
+  lv_obj_t *clock = makeLabel(body, timeBuf, 28, 0x000000);
+  lv_obj_set_width(clock, 190);
+  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(clock, LV_ALIGN_CENTER, -22, -5);
+  homeClockLabel = clock;
+
+  lv_obj_t *apps = makeButton(body, "Apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 76, 54);
+  lv_obj_set_pos(apps, SCREEN_W - 88, 40);
+  styleMinimalButton(apps);
+  lv_obj_t *appIcon = lv_obj_get_child(apps, 0);
+  lv_label_set_text(appIcon, LV_SYMBOL_LIST "\nApps");
+  lv_obj_set_style_text_font(appIcon, &lv_font_montserrat_16, 0);
+
+  lv_obj_t *settings = makeButton(body, LV_SYMBOL_SETTINGS "\nSetting", [](lv_event_t *) { showSettings(); }, nullptr, 76, 54);
+  lv_obj_set_pos(settings, SCREEN_W - 88, 124);
+  styleMinimalButton(settings);
+  lv_obj_set_style_text_font(lv_obj_get_child(settings, 0), &lv_font_montserrat_16, 0);
+
+  lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
 }
 static void appTick(lv_timer_t *) {
   setStatus();
