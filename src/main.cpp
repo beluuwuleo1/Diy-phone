@@ -2058,7 +2058,7 @@ static void styleMinimalPage() {
   lv_obj_set_style_bg_color(body, lv_color_hex(0x0B111D), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_text_color(body, lv_color_hex(0xF3F6FC), 0);
-  lv_obj_set_pad_all(body, 8, 0);
+  lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
