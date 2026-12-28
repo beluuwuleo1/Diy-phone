@@ -732,28 +732,57 @@ static void saveAccent(uint32_t color) {
 
 static void showSettings() {
   clearBody();
+
+  // Settings is a long screen on the 320x240 CYD. Use a real
+  // scrollable column so controls never pile up at (0,0) or clip off-screen.
+  lv_obj_set_flex_flow(body, LV_FLEX_FLOW_COLUMN);
+  lv_obj_set_flex_align(body, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+  lv_obj_set_style_pad_row(body, 6, 0);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
+
   makeLabel(body, "Personalization", 20);
   makeLabel(body, "Accent color", 13, DIM);
+  lv_obj_t *accentRow = lv_obj_create(body);
+  lv_obj_set_width(accentRow, LV_PCT(100));
+  lv_obj_set_height(accentRow, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_opa(accentRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(accentRow, 0, 0);
+  lv_obj_set_style_pad_all(accentRow, 0, 0);
+  lv_obj_set_style_pad_column(accentRow, 5, 0);
+  lv_obj_set_flex_flow(accentRow, LV_FLEX_FLOW_ROW_WRAP);
   const uint32_t colors[] = {0x3478F6, 0x13A889, 0xA45CE6, 0xE58B35, 0xE45D78, 0xE8EAF0};
   const char *names[] = {"Blue", "Mint", "Violet", "Amber", "Rose", "White"};
   for (uint8_t i=0; i<6; ++i) {
-    makeButton(body, names[i], [](lv_event_t *e) {
+    makeButton(accentRow, names[i], [](lv_event_t *e) {
       saveAccent((uint32_t)(uintptr_t)lv_event_get_user_data(e));
       showSettings();
     }, (void *)(uintptr_t)colors[i], 86, 30);
   }
+
   makeLabel(body, "Background", 13, DIM);
+  lv_obj_t *wallRow = lv_obj_create(body);
+  lv_obj_set_width(wallRow, LV_PCT(100));
+  lv_obj_set_height(wallRow, LV_SIZE_CONTENT);
+  lv_obj_set_style_bg_opa(wallRow, LV_OPA_TRANSP, 0);
+  lv_obj_set_style_border_width(wallRow, 0, 0);
+  lv_obj_set_style_pad_all(wallRow, 0, 0);
+  lv_obj_set_style_pad_column(wallRow, 5, 0);
+  lv_obj_set_style_pad_row(wallRow, 5, 0);
+  lv_obj_set_flex_flow(wallRow, LV_FLEX_FLOW_ROW_WRAP);
   const uint32_t walls[] = {0x101827, 0x111318, 0x18243A, 0x251A30, 0x102923};
   const char *wallNames[] = {"Midnight", "Charcoal", "Ocean", "Plum", "Forest"};
   for (uint8_t i=0; i<5; ++i) {
-    makeButton(body, wallNames[i], [](lv_event_t *e) {
+    makeButton(wallRow, wallNames[i], [](lv_event_t *e) {
       saveWallpaper((uint32_t)(uintptr_t)lv_event_get_user_data(e));
       showSettings();
     }, (void *)(uintptr_t)walls[i], 86, 28);
   }
+
   makeLabel(body, "Brightness", 13, DIM);
   lv_obj_t *slider = lv_slider_create(body);
   lv_obj_set_width(slider, SCREEN_W - 36);
+  lv_obj_set_height(slider, 18);
   lv_slider_set_range(slider, 20, 255);
   lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
   lv_obj_add_event_cb(slider, [](lv_event_t *e) {
@@ -761,19 +790,19 @@ static void showSettings() {
     ledcWrite(7, backlightLevel);
     prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
   }, LV_EVENT_VALUE_CHANGED, nullptr);
+
   makeButton(body, animationsEnabled ? "Animations: ON" : "Animations: OFF", [](lv_event_t *) {
     animationsEnabled = !animationsEnabled;
     prefs.begin("diy-phone", false); prefs.putBool("anim", animationsEnabled); prefs.end();
     showSettings();
-  }, nullptr, 150, 30);
+  }, nullptr, 170, 30);
   makeButton(body, use24Hour ? "Time format: 24-hour" : "Time format: 12-hour", [](lv_event_t *) {
     use24Hour = !use24Hour;
     prefs.begin("diy-phone", false); prefs.putBool("24h", use24Hour); prefs.end();
     showSettings();
-  }, nullptr, 180, 32);
+  }, nullptr, 190, 32);
   makeButton(body, "Back to home", [](lv_event_t *) { showHome(); }, nullptr, 120, 30);
 }
-
 static String weatherEncode(String value) {
   value.trim();
   value.replace(" ", "%20");
