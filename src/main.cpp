@@ -736,7 +736,7 @@ static void showSettings() {
   // Use explicit coordinates instead of nested LVGL flex containers.
   // This keeps every control separated on the 320x240 CYD and allows
   // the page to scroll vertically when the full list is taller than the screen.
-  lv_obj_set_layout(body, LV_LAYOUT_OFF);
+  lv_obj_set_layout(body, LV_LAYOUT_NONE);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
