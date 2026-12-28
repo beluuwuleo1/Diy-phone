@@ -22,6 +22,8 @@ static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
 static Preferences prefs;
 static WebServer webServer(80);
 static bool webUiStarted = false;
+static const char *SETUP_AP_SSID = "DIY-Phone-Setup";
+static const char *SETUP_AP_PASS = "diyphone24";
 static uint32_t remotePairPin = 0;
 static uint32_t remoteSessionToken = 0;
 static uint32_t remoteSessionAt = 0;
@@ -282,7 +284,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <section class="card"><h3>Display & appearance</h3><label>Brightness</label><input id="bright" type="range" min="20" max="255" value="220" oninput="ctl('brightness',this.value)"><label>Accent color</label><input id="accent" type="color" value="#3478f6"><label>Wallpaper color</label><input id="wallpaper" type="color" value="#101827"><button onclick="saveAppearance()">Apply appearance</button><p class="muted">Changes are stored in device preferences.</p></section>
 <section class="card"><h3>Home widgets</h3><label>Home widget content</label><select id="widgetMode"><option value="0">Weather</option><option value="1">System status</option><option value="2">Date & calendar</option></select><label>GitHub widget</label><select id="ghWidget"><option value="1">Show</option><option value="0">Hide</option></select><button onclick="saveWidgets()">Save widgets</button></section>
 <section class="card"><h3>Weather location</h3><input id="city" placeholder="City or town"><button onclick="saveCity()">Search & save location</button><div class="muted" id="cityMsg">Current location is shown above.</div></section>
-<section class="card"><h3>Wi-Fi scanner</h3><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to view SSIDs and signal levels.</div></section>
+<section class="card"><h3>📶 Wi-Fi setup</h3><p class="muted">Connect your phone to <b>DIY-Phone-Setup</b> (password: <b>diyphone24</b>), then open <b>http://192.168.4.1</b>. This private setup hotspot stays on while the CYD joins your home network.</p><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to find networks, then select one to connect.</div><label>Network name (SSID)</label><input id="wifiSsid" maxlength="32" placeholder="Choose a network above or type its name"><label>Wi-Fi password</label><input id="wifiPassword" type="password" maxlength="63" placeholder="Password for selected network"><button class="wide" onclick="joinWifi()">Connect CYD to Wi-Fi</button><div id="wifiSetupStatus" class="muted">Setup hotspot: http://192.168.4.1</div></section>
 <section class="card"><h3>AI Assistant · OpenRouter</h3><label>OpenRouter API key</label><input id="aiKey" type="password" placeholder="sk-or-v1-…" autocomplete="new-password"><div class="muted" id="aiKeyState">Checking configuration…</div><label>Model ID</label><input id="aiModel" value="openai/gpt-4o-mini" placeholder="provider/model"><div class="row"><button onclick="saveAI()">Save AI settings</button><button class="danger" onclick="clearAI()">Forget key</button></div><p class="muted">The key is stored in CYD Preferences and is never sent back to this page. API usage may cost money; use an account with a spending limit. This Web UI has no login and uses local HTTP, so only configure a key on a trusted private network.</p></section>
 <section class="card"><h3>GitHub LIVE</h3><div id="ghStatus" class="big">Loading…</div><div id="ghDetail" class="muted"></div><pre id="commits">Fetching recent commits…</pre><button onclick="loadGithub()">Refresh GitHub</button></section>
 <section class="card"><h3>Saved settings viewer</h3><button onclick="loadSaved()">View saved settings</button><pre id="saved">Not loaded.</pre></section>
@@ -331,7 +333,7 @@ async function refresh(){try{let d=await api('/api/status');$('url').textContent
 async function saveAppearance(){let body=new URLSearchParams({accent:$('accent').value.slice(1),wallpaper:$('wallpaper').value.slice(1)});await api('/api/settings',{method:'POST',body});alert('Appearance saved')}
 async function saveWidgets(){let body=new URLSearchParams({widgetMode:$('widgetMode').value,ghWidget:$('ghWidget').value});await api('/api/settings',{method:'POST',body});alert('Widgets saved')}
 async function saveCity(){let body=new URLSearchParams({city:$('city').value});$('cityMsg').textContent='Searching…';try{let d=await api('/api/weather',{method:'POST',body});$('cityMsg').textContent=d.message;refresh()}catch(e){$('cityMsg').textContent='Could not find that location.'}}
-async function scanWifi(){let el=$('wifiResults');el.textContent='Scanning…';try{await api('/api/wifi/scan',{method:'POST'});setTimeout(async()=>{try{let d=await api('/api/wifi/results');el.innerHTML=d.networks.map(n=>'<p>'+esc(n.ssid||'(hidden)')+' · '+n.rssi+' dBm · '+(n.secure?'secured':'open')+'</p>').join('')||'No networks found'}catch(e){el.textContent='Scan unavailable'}},6500)}catch(e){el.textContent='Could not start scan'}}
+async function scanWifi(){let el=$('wifiResults');el.textContent='Scanning…';try{await api('/api/wifi/scan',{method:'POST'});let d;for(let i=0;i<18;i++){await new Promise(r=>setTimeout(r,700));d=await api('/api/wifi/results');if(d.done)break}if(!d||!d.networks.length){el.textContent='No networks found. Try again closer to your router.';return}el.innerHTML='';d.networks.forEach(n=>{let b=document.createElement('button');b.className='wide';b.style.textAlign='left';b.textContent=(n.ssid||'(hidden network)')+' · '+n.rssi+' dBm · '+(n.secure?'secured':'open');b.onclick=()=>{$('wifiSsid').value=n.ssid||'';$('wifiSetupStatus').textContent='Selected '+(n.ssid||'hidden network')+'. Enter its password and connect.'};el.appendChild(b)})}catch(e){el.textContent='Could not scan: '+e.message}}\nasync function joinWifi(){const ssid=$('wifiSsid').value.trim(),password=$('wifiPassword').value;if(!ssid){$('wifiSetupStatus').textContent='Choose or enter a network name first.';return}const status=$('wifiSetupStatus');status.textContent='Connecting…';try{const d=await api('/api/wifi/connect',{method:'POST',body:new URLSearchParams({ssid,password})});status.textContent=d.message+' Keep the setup hotspot connected while the CYD joins.';$('wifiPassword').value=''}catch(e){status.textContent='Could not start connection: '+e.message}}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 async function loadAI(){try{let d=await api("/api/ai/config");$("aiModel").value=d.model||"openai/gpt-4o-mini";$("aiKeyState").textContent=d.enabled?"OpenRouter key saved · hidden":"No API key saved"}catch(e){$("aiKeyState").textContent="AI settings unavailable"}}
 async function saveAI(){let body=new URLSearchParams({apiKey:$("aiKey").value,model:$("aiModel").value});try{let d=await api("/api/ai/config",{method:"POST",body});$("aiKey").value="";$("aiKeyState").textContent=d.enabled?"Saved · key hidden":"Model saved · API key not configured";}catch(e){alert("Could not save AI settings: "+e)}}
@@ -450,7 +452,7 @@ static void connectSavedWifi() {
   String pass = prefs.getString("pass", "");
   prefs.end();
   if (ssid.length()) {
-    WiFi.mode(WIFI_STA);
+    WiFi.mode(WIFI_AP_STA);
     WiFi.begin(ssid.c_str(), pass.c_str());
   }
 }
@@ -504,27 +506,56 @@ static void scanWifiEvent(lv_event_t *) {
 
 static void showWifi() {
   clearBody();
-  makeLabel(body, "Wi-Fi settings", 20);
-  makeButton(body, "Scan networks", scanWifiEvent, nullptr, 145, 34);
-  if (WiFi.isConnected()) {
-    String s = "Connected: " + WiFi.SSID();
-    makeLabel(body, s.c_str(), 14, GREEN);
-    makeLabel(body, WiFi.localIP().toString().c_str(), 12, DIM);
-  } else makeLabel(body, "Not connected", 14, DIM);
-  makeLabel(body, "Available networks", 14);
+  styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "Wi-Fi setup", 22, 0xF3F6FC);
+  lv_obj_set_pos(title, 8, 4);
+
+  String apLine = String("Setup AP: ") + SETUP_AP_SSID + "  /  " + SETUP_AP_PASS;
+  lv_obj_t *ap = makeLabel(body, apLine.c_str(), 10, 0x9AABC2);
+  lv_obj_set_pos(ap, 8, 34);
+
+  lv_obj_t *scan = makeButton(body, "Scan nearby networks", scanWifiEvent, nullptr, SCREEN_W - 24, 34);
+  lv_obj_set_pos(scan, 8, 54);
+  styleMinimalButton(scan);
+
+  String state = WiFi.isConnected()
+      ? String("Connected: ") + WiFi.SSID() + "  " + WiFi.localIP().toString()
+      : String("Not connected · setup page: http://192.168.4.1");
+  lv_obj_t *status = makeLabel(body, state.c_str(), 11, WiFi.isConnected() ? 0x62D99A : 0xF3C76A);
+  lv_obj_set_pos(status, 8, 94);
+
+  lv_obj_t *listTitle = makeLabel(body, "AVAILABLE NETWORKS · TAP TO JOIN", 10, 0x9AABC2);
+  lv_obj_set_pos(listTitle, 8, 116);
   int n = WiFi.scanComplete();
-  if (n == WIFI_SCAN_RUNNING || n == WIFI_SCAN_FAILED) return;
-  if (n >= 0) {
-    // Bound the result list and reuse fixed storage; repeated scans cannot leak strdup() buffers.
-    const int shown = min(n, 20);
-    for (int i = 0; i < shown; ++i) {
-      String ssid = WiFi.SSID(i);
-      strlcpy(wifiSsidItems[i], ssid.c_str(), sizeof(wifiSsidItems[i]));
-      String row = ssid + "   " + String(WiFi.RSSI(i)) + " dBm";
-      makeButton(body, row.c_str(), openPassword, wifiSsidItems[i], SCREEN_W - 24, 34);
-    }
-    WiFi.scanDelete();
+  if (n == WIFI_SCAN_RUNNING) {
+    lv_obj_t *wait = makeLabel(body, "Scanning…", 13, 0xF3F6FC);
+    lv_obj_set_pos(wait, 8, 142);
+    return;
   }
+  if (n < 0) {
+    lv_obj_t *hint = makeLabel(body, "Tap Scan to search for Wi-Fi networks.", 11, 0x9AABC2);
+    lv_obj_set_pos(hint, 8, 142);
+    return;
+  }
+  if (n == 0) {
+    lv_obj_t *none = makeLabel(body, "No networks found. Try scanning again.", 11, 0x9AABC2);
+    lv_obj_set_pos(none, 8, 142);
+  }
+  const int shown = min(n, 20);
+  for (int i = 0; i < shown; ++i) {
+    String ssid = WiFi.SSID(i);
+    if (!ssid.length()) ssid = "(Hidden network)";
+    strlcpy(wifiSsidItems[i], ssid.c_str(), sizeof(wifiSsidItems[i]));
+    String row = ssid + "   " + String(WiFi.RSSI(i)) + " dBm";
+    lv_obj_t *item = makeButton(body, row.c_str(), openPassword, wifiSsidItems[i], SCREEN_W - 24, 32);
+    lv_obj_set_pos(item, 8, 140 + i * 37);
+    styleMinimalButton(item);
+  }
+  if (n > shown) {
+    lv_obj_t *more = makeLabel(body, "Showing first 20 networks.", 10, 0x9AABC2);
+    lv_obj_set_pos(more, 8, 140 + shown * 37);
+  }
+  WiFi.scanDelete();
 }
 
 class PhoneServerCallbacks : public BLEServerCallbacks {
@@ -738,7 +769,7 @@ static void saveAccent(uint32_t color) {
 static void showWebUiInfo() {
   clearBody();
   styleMinimalPage();
-  makeLabel(body, "Web UI", 26, 0x111111);
+  makeLabel(body, "Web UI", 26, 0xF3F6FC);
   if (WiFi.isConnected()) {
     if (!webUiStarted) startWebUi();
     String address = "http://" + WiFi.localIP().toString() + "/";
@@ -1426,7 +1457,7 @@ static void startWebUi() {
   });
   webServer.on("/api/status", HTTP_GET, [](){
     DynamicJsonDocument d(1024);
-    d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0"; d["wifi"]=WiFi.isConnected();
+    d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0"; d["wifi"]=WiFi.isConnected(); d["setupAp"]="DIY-Phone-Setup"; d["setupIp"]=WiFi.softAPIP().toString();
     d["ssid"]=WiFi.isConnected()?WiFi.SSID():""; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
     d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
     d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
@@ -1479,6 +1510,20 @@ static void startWebUi() {
     weatherLocation=String((const char*)(hit["name"]|""))+(hit["country"].is<const char*>()?String(", ")+String((const char*)hit["country"]):"");
     saveAllSettings(); webServer.send(200,"application/json","{\"message\":\"Weather location saved\"}");
   });
+  webServer.on("/api/wifi/connect", HTTP_POST, [](){
+    String ssid = webServer.arg("ssid"); String pass = webServer.arg("password");
+    ssid.trim();
+    if (!ssid.length() || ssid.length() > 32 || pass.length() > 63) {
+      webServer.send(400, "application/json", "{\\"ok\\":false,\\"message\\":\\"Enter a valid network name and password\\"}");
+      return;
+    }
+    prefs.begin("diy-phone", false);
+    prefs.putString("ssid", ssid); prefs.putString("pass", pass);
+    prefs.end();
+    WiFi.mode(WIFI_AP_STA);
+    WiFi.begin(ssid.c_str(), pass.c_str());
+    webServer.send(202, "application/json", "{\\"ok\\":true,\\"message\\":\\"Joining Wi-Fi. The setup hotspot will stay available.\\"}");
+  });
   webServer.on("/api/wifi/scan", HTTP_POST, [](){
     if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\"ok\":false}");return;}
     WiFi.scanDelete(); WiFi.scanNetworks(true,true); webServer.send(200,"application/json","{\"ok\":true}");
@@ -1486,6 +1531,7 @@ static void startWebUi() {
   webServer.on("/api/wifi/results", HTTP_GET, [](){
     int n=WiFi.scanComplete(); DynamicJsonDocument doc(4096); JsonArray arr=doc.createNestedArray("networks");
     if(n>=0){for(int i=0;i<n && i<25;i++){JsonObject o=arr.createNestedObject();o["ssid"]=WiFi.SSID(i);o["rssi"]=WiFi.RSSI(i);o["secure"]=WiFi.encryptionType(i)!=WIFI_AUTH_OPEN;}WiFi.scanDelete();}
+    doc["done"] = n != WIFI_SCAN_RUNNING;
     String json;serializeJson(doc,json);webServer.send(n==WIFI_SCAN_RUNNING?202:200,"application/json",json);
   });
   webServer.on("/api/github", HTTP_GET, [](){
@@ -1951,12 +1997,12 @@ static void styleMinimalPage() {
 }
 
 static void styleMinimalButton(lv_obj_t *b) {
-  lv_obj_set_style_bg_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x182437), 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x111111), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x34435A), 0);
   lv_obj_set_style_border_width(b, 1, 0);
   lv_obj_set_style_radius(b, 8, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0x111111), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0xF3F6FC), 0);
 }
 
 static void showAppLauncher() {
