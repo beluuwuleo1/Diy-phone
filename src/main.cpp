@@ -930,6 +930,335 @@ static void showAppLauncher() {
   }
 }
 
+static String weatherEncode(String value) {
+  value.trim();
+  value.replace(" ", "%20");
+  value.replace(",", "%2C");
+  return value;
+}
+
+
+static void weatherSearchEvent(lv_event_t *e) {
+  lv_obj_t *ta = (lv_obj_t *)lv_event_get_user_data(e);
+  String city = lv_textarea_get_text(ta);
+  city.trim();
+  if (!city.length()) return;
+  clearBody();
+  makeLabel(body, "Searching location...", 18);
+  if(WiFi.isConnected()){if(!webUiStarted)startWebUi();webServer.handleClient();}
+  handleWebActions();
+  lv_timer_handler();
+
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(8000);
+  String url = "https://geocoding-api.open-meteo.com/v1/search?name=" + weatherEncode(city) + "&count=1&language=en&format=json";
+  if (!http.begin(client, url)) {
+    makeLabel(body, "Could not start location search.", 12, RED);
+    makeButton(body, "Back", [](lv_event_t *) { showWeather(); }, nullptr, 90, 30);
+    return;
+  }
+  int code = http.GET();
+  String payload = code == HTTP_CODE_OK ? http.getString() : "";
+  http.end();
+
+  int results = payload.indexOf("\"results\"");
+  int first = payload.indexOf('{', results);
+  int last = payload.indexOf('}', first);
+  if (payload.length() && results >= 0 && first >= 0 && last > first) {
+    String item = payload.substring(first, last + 1);
+    auto readValue = [&](const char *key) -> String {
+      String marker = String("\"") + key + "\":";
+      int p = item.indexOf(marker);
+      if (p < 0) return "";
+      p += marker.length();
+      while (p < (int)item.length() && item[p] == ' ') ++p;
+      if (item[p] == '"') {
+        int q = item.indexOf('"', p + 1);
+        return q > p ? item.substring(p + 1, q) : "";
+      }
+      int q = p;
+      while (q < (int)item.length() && (isDigit(item[q]) || item[q] == '-' || item[q] == '.')) ++q;
+      return item.substring(p, q);
+    };
+    String lat = readValue("latitude");
+    String lon = readValue("longitude");
+    String name = readValue("name");
+    String country = readValue("country");
+    if (lat.length() && lon.length() && name.length()) {
+      weatherLatitude = lat.toDouble();
+      weatherLongitude = lon.toDouble();
+      weatherLocation = name + (country.length() ? ", " + country : "");
+      prefs.begin("diy-phone", false);
+      prefs.putString("weatherCity", weatherLocation);
+      prefs.putDouble("weatherLat", weatherLatitude);
+      prefs.putDouble("weatherLon", weatherLongitude);
+      prefs.end();
+      showWeather();
+      return;
+    }
+  }
+  makeLabel(body, "Location not found. Check spelling and try again.", 12, RED);
+  makeButton(body, "Try again", [](lv_event_t *) { showWeather(); }, nullptr, 110, 30);
+  makeButton(body, "Home", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
+}
+
+
+static void showWeatherLocationEditor() {
+  clearBody();
+  makeLabel(body, "Change weather location", 18);
+  makeLabel(body, "Enter a city or town name", 12, DIM);
+  lv_obj_t *ta = lv_textarea_create(body);
+  lv_obj_set_width(ta, SCREEN_W - 20);
+  lv_obj_set_height(ta, 38);
+  lv_textarea_set_one_line(ta, true);
+  lv_textarea_set_placeholder_text(ta, "e.g. Chiang Mai");
+  lv_obj_align(ta, LV_ALIGN_TOP_MID, 0, 38);
+  keyboard = lv_keyboard_create(body);
+  lv_obj_set_size(keyboard, SCREEN_W - 12, 112);
+  lv_obj_align(keyboard, LV_ALIGN_BOTTOM_MID, 0, -4);
+  lv_keyboard_set_textarea(keyboard, ta);
+  makeButton(body, "Search & save", weatherSearchEvent, ta, 128, 30);
+  makeButton(body, "Cancel", [](lv_event_t *) { showWeather(); }, nullptr, 82, 30);
+}
+
+
+static void showWeather();
+static void showFacePicker();
+static void showAppLauncher();
+static void homeGestureEvent(lv_event_t *e);
+static void showWidgetCustomizer(uint8_t widget);
+static void showNotifications();
+static void showAIApp();
+static void showRemoteControlCode();
+static void aiRequestTask(void *parameter);
+static void pushNotification(const char *message);
+static void setStatus();
+static void saveAllSettings();
+static void setBlackStyle(lv_obj_t *obj);
+
+static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
+  uint32_t w = area->x2 - area->x1 + 1;
+  uint32_t h = area->y2 - area->y1 + 1;
+  tft.startWrite();
+  tft.setAddrWindow(area->x1, area->y1, w, h);
+  tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
+  tft.endWrite();
+  if (mirrorFrame) {
+    for (uint32_t yy = 0; yy < h; ++yy) {
+      const int sy = area->y1 + (int)yy;
+      if ((sy & 1) || sy < 0 || sy >= SCREEN_H) continue;
+      for (uint32_t xx = 0; xx < w; ++xx) {
+        const int sx = area->x1 + (int)xx;
+        if ((sx & 1) || sx < 0 || sx >= SCREEN_W) continue;
+        const uint16_t px = colorMap[yy * w + xx].full;
+        const uint8_t r = (px >> 11) & 0x1F, g = (px >> 5) & 0x3F, b = px & 0x1F;
+        mirrorFrame[(sy / 2) * MIRROR_W + (sx / 2)] = (uint8_t)(((r >> 2) << 5) | ((g >> 3) << 2) | (b >> 3));
+      }
+    }
+  }
+  lv_disp_flush_ready(disp);
+}
+
+
+static void nextClockEvent(lv_event_t *) {
+  clockFace = (clockFace + 1) % 3;
+  prefs.begin("diy-phone", false); prefs.putUChar("face", clockFace); prefs.end();
+  showClock();
+}
+
+
+static void clockTick(lv_timer_t *) {
+  if (!body) return;
+  setStatus();
+}
+
+
+static void showClock();
+static void showNetworkPause();
+static void showCompanion();
+static void showYTMusicRemote();
+static void showControlCenter();
+static void showSystemMonitor();
+static void showSettings();
+static void showWebUiInfo();
+static void showMoreSettings();
+static void showPomodoro();
+static void showWeather();
+static void showFacePicker();
+static void showAppLauncher();
+static void homeGestureEvent(lv_event_t *e);
+static void showWidgetCustomizer(uint8_t widget);
+static void showNotifications();
+static void showAIApp();
+static void showRemoteControlCode();
+static void aiRequestTask(void *parameter);
+static void pushNotification(const char *message);
+static void setStatus();
+static void saveAllSettings();
+static void setBlackStyle(lv_obj_t *obj);
+
+static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
+  uint32_t w = area->x2 - area->x1 + 1;
+  uint32_t h = area->y2 - area->y1 + 1;
+  tft.startWrite();
+  tft.setAddrWindow(area->x1, area->y1, w, h);
+  tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
+  tft.endWrite();
+  if (mirrorFrame) {
+    for (uint32_t yy = 0; yy < h; ++yy) {
+      const int sy = area->y1 + (int)yy;
+      if ((sy & 1) || sy < 0 || sy >= SCREEN_H) continue;
+      for (uint32_t xx = 0; xx < w; ++xx) {
+        const int sx = area->x1 + (int)xx;
+        if ((sx & 1) || sx < 0 || sx >= SCREEN_W) continue;
+        const uint16_t px = colorMap[yy * w + xx].full;
+        const uint8_t r = (px >> 11) & 0x1F, g = (px >> 5) & 0x3F, b = px & 0x1F;
+        mirrorFrame[(sy / 2) * MIRROR_W + (sx / 2)] = (uint8_t)(((r >> 2) << 5) | ((g >> 3) << 2) | (b >> 3));
+      }
+    }
+  }
+  lv_disp_flush_ready(disp);
+}
+
+
+static void showMoreSettings();
+static void showPomodoro();
+static void showWeather();
+static void showFacePicker();
+static void showAppLauncher();
+static void homeGestureEvent(lv_event_t *e);
+static void showWidgetCustomizer(uint8_t widget);
+static void showNotifications();
+static void showAIApp();
+static void showRemoteControlCode();
+static void aiRequestTask(void *parameter);
+static void pushNotification(const char *message);
+static void setStatus();
+static void saveAllSettings();
+static void setBlackStyle(lv_obj_t *obj);
+
+static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
+  uint32_t w = area->x2 - area->x1 + 1;
+  uint32_t h = area->y2 - area->y1 + 1;
+  tft.startWrite();
+  tft.setAddrWindow(area->x1, area->y1, w, h);
+  tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
+  tft.endWrite();
+  if (mirrorFrame) {
+    for (uint32_t yy = 0; yy < h; ++yy) {
+      const int sy = area->y1 + (int)yy;
+      if ((sy & 1) || sy < 0 || sy >= SCREEN_H) continue;
+      for (uint32_t xx = 0; xx < w; ++xx) {
+        const int sx = area->x1 + (int)xx;
+        if ((sx & 1) || sx < 0 || sx >= SCREEN_W) continue;
+        const uint16_t px = colorMap[yy * w + xx].full;
+        const uint8_t r = (px >> 11) & 0x1F, g = (px >> 5) & 0x3F, b = px & 0x1F;
+        mirrorFrame[(sy / 2) * MIRROR_W + (sx / 2)] = (uint8_t)(((r >> 2) << 5) | ((g >> 3) << 2) | (b >> 3));
+      }
+    }
+  }
+  lv_disp_flush_ready(disp);
+}
+
+
+static void aiRequestTask(void *parameter);
+static void pushNotification(const char *message);
+static void setStatus();
+static void saveAllSettings();
+static void setBlackStyle(lv_obj_t *obj);
+
+static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
+  uint32_t w = area->x2 - area->x1 + 1;
+  uint32_t h = area->y2 - area->y1 + 1;
+  tft.startWrite();
+  tft.setAddrWindow(area->x1, area->y1, w, h);
+  tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
+  tft.endWrite();
+  if (mirrorFrame) {
+    for (uint32_t yy = 0; yy < h; ++yy) {
+      const int sy = area->y1 + (int)yy;
+      if ((sy & 1) || sy < 0 || sy >= SCREEN_H) continue;
+      for (uint32_t xx = 0; xx < w; ++xx) {
+        const int sx = area->x1 + (int)xx;
+        if ((sx & 1) || sx < 0 || sx >= SCREEN_W) continue;
+        const uint16_t px = colorMap[yy * w + xx].full;
+        const uint8_t r = (px >> 11) & 0x1F, g = (px >> 5) & 0x3F, b = px & 0x1F;
+        mirrorFrame[(sy / 2) * MIRROR_W + (sx / 2)] = (uint8_t)(((r >> 2) << 5) | ((g >> 3) << 2) | (b >> 3));
+      }
+    }
+  }
+  lv_disp_flush_ready(disp);
+}
+
+
+static void aiSendEvent(lv_event_t *event) {
+  lv_obj_t *textarea = (lv_obj_t *)lv_event_get_user_data(event);
+  if (aiBusy) return;
+  const char *typed = textarea ? lv_textarea_get_text(textarea) : "";
+  if (!typed || !typed[0]) return;
+  char *prompt = (char *)malloc(512);
+  if (!prompt) return;
+  strncpy(prompt, typed, 511); prompt[511] = 0;
+  portENTER_CRITICAL(&githubMux);
+  strncpy(aiPromptBuffer, prompt, sizeof(aiPromptBuffer)-1);
+  aiPromptBuffer[sizeof(aiPromptBuffer)-1] = 0;
+  strncpy(aiStatusBuffer, "Thinking…", sizeof(aiStatusBuffer)-1);
+  aiStatusBuffer[sizeof(aiStatusBuffer)-1] = 0;
+  aiBusy = true; aiResultReady = false;
+  portEXIT_CRITICAL(&githubMux);
+  if (xTaskCreate(aiRequestTask, "openrouterAI", 8192, prompt, 1, nullptr) != pdPASS) {
+    free(prompt);
+    aiBusy = false;
+    strncpy(aiStatusBuffer, "Could not start AI task", sizeof(aiStatusBuffer)-1);
+  }
+}
+
+
+static void showAIApp();
+static void showRemoteControlCode();
+static void aiRequestTask(void *parameter);
+static void pushNotification(const char *message);
+static void setStatus();
+static void saveAllSettings();
+static void setBlackStyle(lv_obj_t *obj);
+
+static void flushDisplay(lv_disp_drv_t *disp, const lv_area_t *area, lv_color_t *colorMap) {
+  uint32_t w = area->x2 - area->x1 + 1;
+  uint32_t h = area->y2 - area->y1 + 1;
+  tft.startWrite();
+  tft.setAddrWindow(area->x1, area->y1, w, h);
+  tft.pushColors((uint16_t *)&colorMap->full, w * h, true);
+  tft.endWrite();
+  if (mirrorFrame) {
+    for (uint32_t yy = 0; yy < h; ++yy) {
+      const int sy = area->y1 + (int)yy;
+      if ((sy & 1) || sy < 0 || sy >= SCREEN_H) continue;
+      for (uint32_t xx = 0; xx < w; ++xx) {
+        const int sx = area->x1 + (int)xx;
+        if ((sx & 1) || sx < 0 || sx >= SCREEN_W) continue;
+        const uint16_t px = colorMap[yy * w + xx].full;
+        const uint8_t r = (px >> 11) & 0x1F, g = (px >> 5) & 0x3F, b = px & 0x1F;
+        mirrorFrame[(sy / 2) * MIRROR_W + (sx / 2)] = (uint8_t)(((r >> 2) << 5) | ((g >> 3) << 2) | (b >> 3));
+      }
+    }
+  }
+  lv_disp_flush_ready(disp);
+}
+
+
+static void showCompanion() {
+  clearBody();
+  styleMinimalPage();
+  makeLabel(body, "Companion", 22, 0xF3F6FC);
+  makeLabel(body, "Offline companion controls", 12, 0x8EA3BD);
+  makeLabel(body, "Bluetooth is disabled in this build to keep the CYD stable.", 11, 0xF2D35C);
+  makeLabel(body, "Use the Web UI for screen viewing and touch control while connected to the setup hotspot.", 11, 0xF3F6FC);
+  makeButton(body, "Remote pairing code", [](lv_event_t *) { showRemoteControlCode(); }, nullptr, 170, 32);
+  makeButton(body, "Back to apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 30);
+}
+
 static void startWebUi() {
   if (webUiStarted) return;
   webServer.on("/", HTTP_GET, [](){ webServer.send_P(200,"text/html; charset=utf-8",WEB_UI); });
@@ -1546,33 +1875,6 @@ static void styleMinimalButton(lv_obj_t *b) {
   lv_obj_set_style_border_width(b, 1, 0);
   lv_obj_set_style_radius(b, 8, 0);
   lv_obj_set_style_text_color(b, lv_color_hex(0x111111), 0);
-}
-
-static void showAppLauncher() {
-  clearBody();
-  styleMinimalPage();
-  makeLabel(body, "Apps page", 28, 0x111111);
-  lv_obj_t *timer = makeButton(body, "25\nPOMODORO TIMER", [](lv_event_t *) { showPomodoro(); }, nullptr, 132, 112);
-  lv_obj_set_pos(timer, 8, 52);
-  styleMinimalButton(timer);
-  lv_obj_t *timerText = lv_obj_get_child(timer, 0);
-  lv_obj_set_style_text_font(timerText, &lv_font_montserrat_20, 0);
-  lv_obj_t *more = makeLabel(body, "Some more apps", 20, 0x111111);
-  lv_obj_set_pos(more, 154, 92);
-  const char *names[] = {"Clock", "Weather", "AI", "Companion", "Monitor", "Remote"};
-  lv_event_cb_t callbacks[] = {
-    [](lv_event_t *) { showClock(); },
-    [](lv_event_t *) { showWeather(); },
-    [](lv_event_t *) { showAIApp(); },
-    [](lv_event_t *) { showCompanion(); },
-    [](lv_event_t *) { showSystemMonitor(); },
-    [](lv_event_t *) { showRemoteControlCode(); }
-  };
-  for (uint8_t i = 0; i < 6; ++i) {
-    lv_obj_t *b = makeButton(body, names[i], callbacks[i], nullptr, 88, 30);
-    lv_obj_set_pos(b, 8 + (i % 3) * 100, 174 + (i / 3) * 36);
-    styleMinimalButton(b);
-  }
 }
 
 static void showHome() {
