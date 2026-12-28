@@ -469,7 +469,7 @@ static void wifiConnectedEvent(lv_event_t *e) {
   prefs.putString("ssid", selectedSsid);
   prefs.putString("pass", pass);
   prefs.end();
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_AP_STA);
   WiFi.begin(selectedSsid.c_str(), pass);
   clearBody();
   makeLabel(body, "Connecting...", 20);
@@ -499,7 +499,7 @@ static void scanWifiEvent(lv_event_t *) {
   wifiScanPending = true;
   clearBody();
   makeLabel(body, "Scanning Wi-Fi...", 18);
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_AP_STA);
   WiFi.scanDelete();
   WiFi.scanNetworks(true, true);
 }
@@ -2128,7 +2128,8 @@ void setup() {
   companionLandscape = prefs.getBool("compLand", true); wifiYield = prefs.getBool("wifiYield", false); timerDuration = prefs.getUInt("timerDur", 300); monitorVisible = prefs.getBool("monitor", false);
   backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true);
   prefs.end();
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_AP_STA);
+  WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASS);
   connectSavedWifi();
   configTime(0, 0, "pool.ntp.org", "time.nist.gov");
   setenv("TZ", "ICT-7", 1); tzset();
