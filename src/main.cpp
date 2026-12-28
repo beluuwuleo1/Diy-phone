@@ -969,8 +969,8 @@ static void startWebUi() {
   });
   webServer.on("/api/status", HTTP_GET, [](){
     DynamicJsonDocument d(1024);
-    d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():"0.0.0.0"; d["wifi"]=WiFi.isConnected();
-    d["ssid"]=WiFi.isConnected()?WiFi.SSID():""; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
+    d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():WiFi.softAPIP().toString(); d["wifi"]=WiFi.isConnected(); d["apIp"]=WiFi.softAPIP().toString();
+    d["ssid"]=WiFi.isConnected()?WiFi.SSID():"DIY-Phone-Setup"; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
     d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
     d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
     d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
