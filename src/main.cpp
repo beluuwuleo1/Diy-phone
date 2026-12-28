@@ -627,32 +627,6 @@ static void sendMouse(int8_t dx, int8_t dy, uint8_t buttons = 0) {
   r[1] = 0; r[2] = 0; mouseReport->setValue(r, sizeof(r)); mouseReport->notify();
 }
 
-static void classicGapCallback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
-  if (event == ESP_BT_GAP_DISC_RES_EVT) {
-    // Classic inquiry is enabled from the Bluetooth settings screen.
-    char name[ESP_BT_GAP_MAX_BDNAME_LEN + 1] = {0};
-    uint8_t len = 0;
-    for (int i = 0; i < param->disc_res.num_prop; ++i) {
-      if (param->disc_res.prop[i].type == ESP_BT_GAP_DEV_PROP_BDNAME) {
-        len = param->disc_res.prop[i].len;
-        memcpy(name, param->disc_res.prop[i].val, min((int)len, ESP_BT_GAP_MAX_BDNAME_LEN));
-      }
-    }
-    if (len) Serial.printf("Classic device: %s\n", name);
-  }
-}
-
-static void classicScanEvent(lv_event_t *) {
-  esp_bt_gap_register_callback(classicGapCallback);
-  esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 8, 0);
-}
-
-static void btToggleEvent(lv_event_t *) {
-  if (!btEnabled) startHidPeripheral();
-  else { BLEDevice::deinit(true); hid = nullptr; keyReport = mouseReport = consumerReport = nullptr; btEnabled = false; bleConnected = false; }
-  setStatus();
-}
-
 static void showBluetooth() {
   clearBody();
   styleMinimalPage();
