@@ -69,6 +69,8 @@ static BLECharacteristic *consumerReport = nullptr;
 static uint8_t clockFace = 0;
 static int manualHour = 12;
 static int manualMinute = 0;
+static char studyNotesBuffer[700] = {0};
+static lv_obj_t *studyNotesArea = nullptr;
 static uint32_t stopwatchStart = 0;
 static bool stopwatchRunning = false;
 static uint32_t timerSeconds = 0;
@@ -196,6 +198,8 @@ static void styleMinimalPage();
 static void styleMinimalButton(lv_obj_t *b);
 static void showMoreSettings();
 static void showPomodoro();
+static void showStudyNotes();
+static void showCalculator();
 static void showWeather();
 static void showFacePicker();
 static void showAppLauncher();
@@ -652,29 +656,16 @@ static void btToggleEvent(lv_event_t *) {
 
 static void showBluetooth() {
   clearBody();
-  makeLabel(body, "Bluetooth", 20);
-  makeLabel(body, "BLE HID remote + nearby BLE scan", 12, DIM);
-  makeButton(body, btEnabled ? "Turn Bluetooth off" : "Turn Bluetooth on", btToggleEvent, nullptr, 190, 34);
-  makeButton(body, "Classic device inquiry", classicScanEvent, nullptr, 190, 34);
-  makeButton(body, "Scan BLE devices", [](lv_event_t *) {
-    if (!btEnabled) startHidPeripheral();
-    BLEScan *scan = BLEDevice::getScan();
-    scan->setActiveScan(true);
-    BLEScanResults results = scan->start(4, false);
-    clearBody();
-    makeLabel(body, "Nearby BLE devices", 18);
-    const int shown = min((int)results.getCount(), 10);
-    for (int i = 0; i < shown; ++i) {
-      BLEAdvertisedDevice d = results.getDevice(i);
-      String row = String(d.getName().c_str()) + "  " + String(d.getAddress().toString().c_str());
-      makeLabel(body, row.c_str(), 12, DIM);
-    }
-    if ((int)results.getCount() > shown) makeLabel(body, "Showing first 10 devices.", 10, DIM);
-    scan->clearResults();
-    makeButton(body, "Back", [](lv_event_t *) { showBluetooth(); }, nullptr, 90, 32);
-  }, nullptr, 190, 34);
-  makeLabel(body, bleConnected ? "Remote: connected" : "Remote: advertising / not connected", 13, bleConnected ? GREEN : DIM);
-  makeLabel(body, "Classic inquiry reports names to USB serial. BLE HID is the remote peripheral.", 11, DIM);
+  styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "Bluetooth paused", 20, 0xF3F6FC);
+  lv_obj_set_pos(title, 8, 8);
+  lv_obj_t *info = makeLabel(body, "Bluetooth is disabled for stability. This build focuses on offline study tools.", 13, DIM);
+  lv_obj_set_width(info, SCREEN_W - 28);
+  lv_label_set_long_mode(info, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(info, 8, 46);
+  lv_obj_t *back = makeButton(body, "Back to settings", [](lv_event_t *) { showSettings(); }, nullptr, 150, 34);
+  lv_obj_set_pos(back, 8, 110);
+  styleMinimalButton(back);
 }
 
 static void pushNotification(const char *message) {
@@ -711,35 +702,32 @@ static void setScreenUpsideDown(bool upsideDown) {
 
 static void showControlCenter() {
   clearBody();
-  makeLabel(body, "Quick controls", 20);
-  makeButton(body, screenUpsideDown ? "Screen: Upside down" : "Screen: Normal", [](lv_event_t *) {
-    setScreenUpsideDown(!screenUpsideDown);
-    showControlCenter();
-  }, nullptr, 190, 32);
-  String wifiText = WiFi.isConnected() ? "Wi-Fi: connected" : "Wi-Fi: disconnected";
-  makeLabel(body, wifiText.c_str(), 13, WiFi.isConnected() ? GREEN : DIM);
-  makeButton(body, WiFi.isConnected() ? "Disconnect Wi-Fi" : "Open Wi-Fi", [](lv_event_t *) {
-    if (WiFi.isConnected()) WiFi.disconnect();
-    else showWifi();
-    setStatus();
-  }, nullptr, 130, 32);
-  makeButton(body, btEnabled ? "Bluetooth: ON" : "Bluetooth: OFF", [](lv_event_t *) { btToggleEvent(nullptr); showControlCenter(); }, nullptr, 130, 32);
-  makeLabel(body, "Screen brightness", 13, DIM);
+  styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "Quick controls", 20);
+  lv_obj_set_pos(title, 8, 4);
+  lv_obj_t *flip = makeButton(body, screenUpsideDown ? "Screen: Upside down" : "Screen: Normal", [](lv_event_t *) {
+    setScreenUpsideDown(!screenUpsideDown); showControlCenter();
+  }, nullptr, SCREEN_W - 28, 32);
+  lv_obj_set_pos(flip, 8, 36); styleMinimalButton(flip);
+  String wifiText = WiFi.isConnected() ? "Wi-Fi: connected" : "Wi-Fi: offline";
+  lv_obj_t *wifi = makeLabel(body, wifiText.c_str(), 13, WiFi.isConnected() ? GREEN : DIM);
+  lv_obj_set_pos(wifi, 8, 78);
+  lv_obj_t *brightnessTitle = makeLabel(body, "Brightness", 13, DIM);
+  lv_obj_set_pos(brightnessTitle, 8, 104);
   lv_obj_t *slider = lv_slider_create(body);
-  lv_obj_set_width(slider, SCREEN_W - 36);
-  lv_slider_set_range(slider, 20, 255);
-  lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
+  lv_obj_set_pos(slider, 10, 128); lv_obj_set_width(slider, SCREEN_W - 38);
+  lv_slider_set_range(slider, 20, 255); lv_slider_set_value(slider, backlightLevel, LV_ANIM_OFF);
   lv_obj_add_event_cb(slider, [](lv_event_t *e) {
     backlightLevel = lv_slider_get_value((lv_obj_t *)lv_event_get_target(e));
     ledcWrite(7, backlightLevel);
     prefs.begin("diy-phone", false); prefs.putUChar("bright", backlightLevel); prefs.end();
   }, LV_EVENT_VALUE_CHANGED, nullptr);
-  makeButton(body, "Notifications", [](lv_event_t *) { showNotifications(); }, nullptr, 140, 30);
-  makeButton(body, focusMode ? "Focus mode: ON" : "Focus mode: OFF", [](lv_event_t *) { focusMode=!focusMode; prefs.begin("diy-phone",false); prefs.putBool("focus",focusMode); prefs.end(); showControlCenter(); }, nullptr, 140, 30);
-  makeButton(body, "System monitor", [](lv_event_t *) { showSystemMonitor(); }, nullptr, 140, 32);
-  makeButton(body, "Weather", [](lv_event_t *) { showWeather(); }, nullptr, 100, 32);
-  makeButton(body, "Personalization", [](lv_event_t *) { showSettings(); }, nullptr, 150, 32);
-  makeButton(body, "Home", [](lv_event_t *) { showHome(); }, nullptr, 90, 30);
+  lv_obj_t *focus = makeButton(body, focusMode ? "Focus mode: ON" : "Focus mode: OFF", [](lv_event_t *) {
+    focusMode=!focusMode; prefs.begin("diy-phone",false); prefs.putBool("focus",focusMode); prefs.end(); showControlCenter();
+  }, nullptr, 140, 32);
+  lv_obj_set_pos(focus, 8, 158); styleMinimalButton(focus);
+  lv_obj_t *home = makeButton(body, "Home", [](lv_event_t *) { showHome(); }, nullptr, 90, 32);
+  lv_obj_set_pos(home, 8, 198); styleMinimalButton(home);
 }
 
 static void showSystemMonitor() {
@@ -796,41 +784,148 @@ static void showWebUiInfo() {
 }
 
 static void showSettings() {
-  clearBody();
-  styleMinimalPage();
-  makeLabel(body, "Setting", 28, 0xF3F6FC);
-  lv_obj_t *bt = makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, SCREEN_W - 28, 38);
-  lv_obj_set_pos(bt, 8, 52); styleMinimalButton(bt);
-  lv_obj_t *wifi = makeButton(body, "Wifi", [](lv_event_t *) { showWifi(); }, nullptr, SCREEN_W - 28, 38);
-  lv_obj_set_pos(wifi, 8, 98); styleMinimalButton(wifi);
-  lv_obj_t *web = makeButton(body, "Web UI", [](lv_event_t *) { showWebUiInfo(); }, nullptr, SCREEN_W - 28, 38);
-  lv_obj_set_pos(web, 8, 144); styleMinimalButton(web);
-  lv_obj_t *more = makeButton(body, "Some more", [](lv_event_t *) { showMoreSettings(); }, nullptr, SCREEN_W - 28, 38);
-  lv_obj_set_pos(more, 8, 190); styleMinimalButton(more);
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "Settings", 22, 0xF3F6FC); lv_obj_set_pos(title, 8, 5);
+  const char *names[] = {"Wi-Fi setup", "Web UI", "Bluetooth (paused)", "More settings", "Clock / set time"};
+  lv_event_cb_t cb[] = {
+    [](lv_event_t *) { showWifi(); },
+    [](lv_event_t *) { showWebUiInfo(); },
+    [](lv_event_t *) { showBluetooth(); },
+    [](lv_event_t *) { showMoreSettings(); },
+    [](lv_event_t *) { showClock(); }
+  };
+  for (uint8_t i=0;i<5;i++) {
+    lv_obj_t *b=makeButton(body,names[i],cb[i],nullptr,SCREEN_W-28,34);
+    lv_obj_set_pos(b,8,38+i*40); styleMinimalButton(b);
+  }
+}
+
+static void changePomodoroDuration(lv_event_t *e) {
+  int delta=(int)(intptr_t)lv_event_get_user_data(e);
+  int minutes=(int)(timerDuration/60)+delta;
+  if(minutes<1) minutes=1; if(minutes>180) minutes=180;
+  timerDuration=(uint32_t)minutes*60;
+  prefs.begin("diy-phone",false); prefs.putUInt("timerDur",timerDuration); prefs.end();
+  showPomodoro();
+}
+
+static void setPomodoroPreset(lv_event_t *e) {
+  timerDuration=(uint32_t)(intptr_t)lv_event_get_user_data(e)*60;
+  prefs.begin("diy-phone",false); prefs.putUInt("timerDur",timerDuration); prefs.end();
+  showPomodoro();
 }
 
 static void showPomodoro() {
-  clearBody();
-  styleMinimalPage();
-  makeLabel(body, "Pomodoro timer", 22, 0xF3F6FC);
-  lv_obj_t *time = makeLabel(body, timerRunning ? "Running" : "25:00", 28, 0xF3F6FC);
-  lv_obj_align(time, LV_ALIGN_CENTER, 0, -28);
-  clockExtraLabel = time;
-  if (!timerRunning) {
-    lv_obj_t *start = makeButton(body, "Start 25 min", [](lv_event_t *) {
-      timerDuration = 25 * 60;
-      timerEpoch = millis() / 1000;
-      timerRunning = true;
-      showPomodoro();
-    }, nullptr, 130, 34);
-    lv_obj_align(start, LV_ALIGN_CENTER, 0, 28); styleMinimalButton(start);
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title=makeLabel(body,"Focus timer",20,0xF3F6FC); lv_obj_set_pos(title,8,4);
+  char buf[24]; snprintf(buf,sizeof(buf),"%02lu:%02lu",(unsigned long)(timerDuration/60),(unsigned long)(timerDuration%60));
+  lv_obj_t *duration=makeLabel(body,timerRunning?"Timer running":buf,26,0xFFFFFF);
+  lv_obj_set_width(duration,SCREEN_W-20); lv_obj_set_style_text_align(duration,LV_TEXT_ALIGN_CENTER,0); lv_obj_set_pos(duration,10,34);
+  clockExtraLabel=duration;
+  if(!timerRunning) {
+    lv_obj_t *minus=makeButton(body,"- 1 min",changePomodoroDuration,(void *)(intptr_t)-1,86,32);
+    lv_obj_set_pos(minus,12,78); styleMinimalButton(minus);
+    lv_obj_t *plus=makeButton(body,"+ 1 min",changePomodoroDuration,(void *)(intptr_t)1,86,32);
+    lv_obj_set_pos(plus,SCREEN_W-98,78); styleMinimalButton(plus);
+    const int presets[]={5,10,15,25,30,45,60};
+    for(uint8_t i=0;i<7;i++) {
+      char label[8]; snprintf(label,sizeof(label),"%d",presets[i]);
+      lv_obj_t *b=makeButton(body,label,setPomodoroPreset,(void *)(intptr_t)presets[i],38,28);
+      lv_obj_set_pos(b,8+(i%7)*43,120); styleMinimalButton(b);
+    }
+    lv_obj_t *start=makeButton(body,"Start focus session",[](lv_event_t *) {
+      timerEpoch=millis()/1000; timerRunning=true; showPomodoro();
+    },nullptr,SCREEN_W-32,34);
+    lv_obj_set_pos(start,8,160); styleMinimalButton(start);
   } else {
-    lv_obj_t *stop = makeButton(body, "Stop", [](lv_event_t *) { timerRunning = false; showPomodoro(); }, nullptr, 90, 34);
-    lv_obj_align(stop, LV_ALIGN_CENTER, 0, 28); styleMinimalButton(stop);
+    lv_obj_t *stop=makeButton(body,"Stop timer",[](lv_event_t *) { timerRunning=false; showPomodoro(); },nullptr,130,34);
+    lv_obj_set_pos(stop,(SCREEN_W-130)/2,112); styleMinimalButton(stop);
   }
-  lv_obj_t *back = makeButton(body, "Back to apps", [](lv_event_t *) { showAppLauncher(); }, nullptr, 110, 28);
-  lv_obj_align(back, LV_ALIGN_BOTTOM_MID, 0, -2); styleMinimalButton(back);
+  lv_obj_t *back=makeButton(body,"Back to apps",[](lv_event_t *) { showAppLauncher(); },nullptr,110,30);
+  lv_obj_set_pos(back,8,204); styleMinimalButton(back);
 }
+
+static void saveStudyNotes(lv_event_t *) {
+  if(studyNotesArea) {
+    strncpy(studyNotesBuffer,lv_textarea_get_text(studyNotesArea),sizeof(studyNotesBuffer)-1);
+    studyNotesBuffer[sizeof(studyNotesBuffer)-1]=0;
+    prefs.begin("diy-phone",false); prefs.putString("studyNotes",studyNotesBuffer); prefs.end();
+  }
+  showStudyNotes();
+}
+
+static void showStudyNotes() {
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title=makeLabel(body,"Study notes",20,0xF3F6FC); lv_obj_set_pos(title,8,4);
+  prefs.begin("diy-phone",true);
+  String saved=prefs.getString("studyNotes","");
+  prefs.end();
+  strncpy(studyNotesBuffer,saved.c_str(),sizeof(studyNotesBuffer)-1);
+  studyNotesArea=lv_textarea_create(body);
+  lv_obj_set_pos(studyNotesArea,8,34); lv_obj_set_size(studyNotesArea,SCREEN_W-28,126);
+  lv_textarea_set_text(studyNotesArea,studyNotesBuffer);
+  lv_textarea_set_placeholder_text(studyNotesArea,"Write or revise your notes...");
+  lv_textarea_set_max_length(studyNotesArea,sizeof(studyNotesBuffer)-1);
+  lv_textarea_set_one_line(studyNotesArea,false);
+  lv_obj_set_style_bg_color(studyNotesArea,lv_color_hex(0x172438),0);
+  lv_obj_set_style_text_color(studyNotesArea,lv_color_hex(0xFFFFFF),0);
+  lv_obj_t *keyboardObj=lv_keyboard_create(body);
+  lv_obj_set_size(keyboardObj,SCREEN_W-16,92); lv_obj_set_pos(keyboardObj,8,164);
+  lv_keyboard_set_textarea(keyboardObj,studyNotesArea);
+  lv_obj_t *save=makeButton(body,"Save notes",saveStudyNotes,nullptr,100,28);
+  lv_obj_set_pos(save,SCREEN_W-112,4); styleMinimalButton(save);
+}
+
+static void calculatorRun(lv_event_t *e) {
+  lv_obj_t *area=(lv_obj_t *)lv_event_get_user_data(e);
+  const char *p=lv_textarea_get_text(area);
+  char *end=nullptr; double a=strtod(p,&end);
+  while(*end==' ') end++;
+  char op=*end++;
+  while(*end==' ') end++;
+  double b=strtod(end,&end), result=0; bool ok=true;
+  switch(op) { case '+':result=a+b;break; case '-':result=a-b;break; case '*':case 'x':result=a*b;break; case '/':if(b==0)ok=false;else result=a/b;break; default:ok=false; }
+  char out[64]; if(ok) snprintf(out,sizeof(out),"= %.8g",result); else snprintf(out,sizeof(out),"Use: 12 + 3 (or -, *, /)");
+  lv_obj_t *label=(lv_obj_t *)lv_event_get_user_data(e);
+  (void)label;
+  lv_obj_t *resultLabel=(lv_obj_t *)lv_event_get_user_data(e);
+  (void)resultLabel;
+  lv_obj_t *parent=lv_obj_get_parent(area);
+  lv_obj_t *outLabel=(lv_obj_t *)lv_obj_get_child(parent,2);
+  if(outLabel) lv_label_set_text(outLabel,out);
+}
+
+static void showCalculator() {
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title=makeLabel(body,"Calculator",20,0xF3F6FC); lv_obj_set_pos(title,8,4);
+  lv_obj_t *area=lv_textarea_create(body); lv_obj_set_pos(area,8,38); lv_obj_set_size(area,SCREEN_W-28,40);
+  lv_textarea_set_one_line(area,true); lv_textarea_set_placeholder_text(area,"12 + 3");
+  lv_obj_set_style_bg_color(area,lv_color_hex(0x172438),0); lv_obj_set_style_text_color(area,lv_color_hex(0xFFFFFF),0);
+  lv_obj_t *result=makeLabel(body,"Enter an expression",14,0x8EE0BD); lv_obj_set_pos(result,8,88);
+  lv_obj_t *calc=makeButton(body,"Calculate",[](lv_event_t *e) {
+    lv_obj_t *area=(lv_obj_t *)lv_event_get_user_data(e);
+    const char *p=lv_textarea_get_text(area); char *end=nullptr; double a=strtod(p,&end);
+    while(*end==' ')end++; char op=*end++; while(*end==' ')end++; double b=strtod(end,&end),v=0; bool ok=true;
+    switch(op){case '+':v=a+b;break;case '-':v=a-b;break;case '*':case 'x':v=a*b;break;case '/':if(b==0)ok=false;else v=a/b;break;default:ok=false;}
+    char out[64]; if(ok)snprintf(out,sizeof(out),"= %.8g",v);else snprintf(out,sizeof(out),"Use: 12 + 3 (or -, *, /)");
+    lv_label_set_text((lv_obj_t *)lv_event_get_user_data(e),out);
+  },result,110,34);
+  lv_obj_set_pos(calc,8,116); styleMinimalButton(calc);
+  // Rebind the result label as the second event parameter through a small callback.
+  lv_obj_add_event_cb(calc,[](lv_event_t *e) {
+    lv_obj_t *btn=(lv_obj_t *)lv_event_get_target(e);
+    lv_obj_t *area=(lv_obj_t *)lv_event_get_user_data(e);
+    lv_obj_t *label=(lv_obj_t *)lv_obj_get_child(lv_obj_get_parent(btn),2);
+    const char *p=lv_textarea_get_text(area); char *end=nullptr; double a=strtod(p,&end);
+    while(*end==' ')end++; char op=*end++; while(*end==' ')end++; double b=strtod(end,&end),v=0; bool ok=true;
+    switch(op){case '+':v=a+b;break;case '-':v=a-b;break;case '*':case 'x':v=a*b;break;case '/':if(b==0)ok=false;else v=a/b;break;default:ok=false;}
+    char out[64]; if(ok)snprintf(out,sizeof(out),"= %.8g",v);else snprintf(out,sizeof(out),"Use: 12 + 3");
+    lv_label_set_text(label,out);
+  },LV_EVENT_CLICKED,area);
+  lv_obj_t *back=makeButton(body,"Back to apps",[](lv_event_t *) { showAppLauncher(); },nullptr,110,30);
+  lv_obj_set_pos(back,8,168); styleMinimalButton(back);
+}
+
 static void showMoreSettings() {
   clearBody();
   styleMinimalPage();
@@ -2077,31 +2172,23 @@ static void styleMinimalButton(lv_obj_t *b) {
 }
 
 static void showAppLauncher() {
-  clearBody();
-  styleMinimalPage();
-  makeLabel(body, "Apps page", 28, 0xF3F6FC);
-  lv_obj_t *timer = makeButton(body, "25\nPOMODORO TIMER", [](lv_event_t *) { showPomodoro(); }, nullptr, 132, 112);
-  lv_obj_set_pos(timer, 8, 52);
-  styleMinimalButton(timer);
-  lv_obj_t *timerText = lv_obj_get_child(timer, 0);
-  lv_obj_set_style_text_font(timerText, &lv_font_montserrat_20, 0);
-  lv_obj_t *more = makeLabel(body, "Some more apps", 20, 0xF3F6FC);
-  lv_obj_set_pos(more, 154, 92);
-  const char *names[] = {"Clock", "Weather", "AI", "Companion", "Monitor", "Remote"};
-  lv_event_cb_t callbacks[] = {
+  clearBody(); styleMinimalPage();
+  lv_obj_t *title=makeLabel(body,"Study tools",22,0xF3F6FC); lv_obj_set_pos(title,8,4);
+  const char *names[]={"Pomodoro","Calculator","Study notes","Clock","System monitor","Wi-Fi setup"};
+  lv_event_cb_t callbacks[]={
+    [](lv_event_t *) { showPomodoro(); },
+    [](lv_event_t *) { showCalculator(); },
+    [](lv_event_t *) { showStudyNotes(); },
     [](lv_event_t *) { showClock(); },
-    [](lv_event_t *) { showWeather(); },
-    [](lv_event_t *) { showAIApp(); },
-    [](lv_event_t *) { showCompanion(); },
     [](lv_event_t *) { showSystemMonitor(); },
-    [](lv_event_t *) { showRemoteControlCode(); }
+    [](lv_event_t *) { showWifi(); }
   };
-  for (uint8_t i = 0; i < 6; ++i) {
-    lv_obj_t *b = makeButton(body, names[i], callbacks[i], nullptr, 88, 30);
-    lv_obj_set_pos(b, 8 + (i % 3) * 100, 174 + (i / 3) * 36);
-    styleMinimalButton(b);
+  for(uint8_t i=0;i<6;i++) {
+    lv_obj_t *b=makeButton(body,names[i],callbacks[i],nullptr,SCREEN_W-28,32);
+    lv_obj_set_pos(b,8,36+i*35); styleMinimalButton(b);
   }
 }
+
 static void showHome() {
   clearBody();
   styleMinimalPage();
@@ -2111,7 +2198,7 @@ static void showHome() {
   if (getLocalTime(&ti, 10)) strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M%p", &ti);
   lv_obj_t *wifi = makeLabel(body, WiFi.isConnected() ? "Wi-Fi" : "Wi-Fi off", 14, 0xF3F6FC);
   lv_obj_set_pos(wifi, 8, 4);
-  lv_obj_t *bt = makeLabel(body, btEnabled ? "Bluetooth" : "BT off", 14, 0xF3F6FC);
+  lv_obj_t *bt = makeLabel(body, "Offline mode", 14, 0xF3F6FC);
   lv_obj_set_pos(bt, 78, 4);
 
   lv_obj_t *clock = makeLabel(body, timeBuf, 28, 0xF3F6FC);
@@ -2138,7 +2225,6 @@ static void appTick(lv_timer_t *) {
   setStatus();
   bool wifiNow=WiFi.isConnected();
   if (wifiNow != lastWifiState) { pushNotification(wifiNow ? "Wi-Fi connected" : "Wi-Fi disconnected"); lastWifiState=wifiNow; }
-  if (bleConnected != lastBleState) { pushNotification(bleConnected ? "Phone connected over Bluetooth" : "Bluetooth phone disconnected"); lastBleState=bleConnected; }
   if (homeClockLabel || homeDateLabel) {
     struct tm nowTime; char tb[16]="--:--", db[24]="Waiting for time";
     if (getLocalTime(&nowTime, 5)) { strftime(tb,sizeof(tb),use24Hour?"%H:%M":"%I:%M %p",&nowTime); strftime(db,sizeof(db),"%a, %d %b",&nowTime); }
@@ -2210,7 +2296,6 @@ void setup() {
   ledcSetup(7, 5000, 8); ledcAttachPin(CYD_TFT_BL, 7);
   ledcWrite(7, backlightLevel);
   lv_timer_create(appTick, 1000, nullptr);
-  remotePairPin = esp_random() % 1000000UL;
   githubRefreshRequested = true;
 }
 
