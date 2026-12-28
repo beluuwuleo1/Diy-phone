@@ -401,7 +401,10 @@ static void clearBody() {
   lv_obj_set_style_bg_color(body, lv_color_hex(0x0B111D), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(body, 0, 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(0xF3F6FC), 0);
   lv_obj_set_style_pad_all(body, 8, 0);
+  lv_obj_set_scroll_dir(body, LV_DIR_VER);
+  lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
 }
 
@@ -779,11 +782,11 @@ static void showWebUiInfo() {
     String address = "http://" + WiFi.localIP().toString() + "/";
     lv_obj_t *ready = makeLabel(body, "Open this address on a device on the same Wi-Fi:", 12, 0xF3F6FC);
     lv_obj_set_pos(ready, 8, 48);
-    lv_obj_t *url = makeLabel(body, address.c_str(), 16, 0x111111);
+    lv_obj_t *url = makeLabel(body, address.c_str(), 16, 0xF3F6FC);
     lv_obj_set_pos(url, 8, 82);
     makeLabel(body, "Web server: running on port 80", 12, 0x23834B);
   } else {
-    makeLabel(body, "Connect to Wi-Fi first to start the Web UI.", 14, 0x111111);
+    makeLabel(body, "Connect to Wi-Fi first to start the Web UI.", 14, 0xF3F6FC);
     lv_obj_t *wifi = makeButton(body, "Open Wi-Fi settings", [](lv_event_t *) { showWifi(); }, nullptr, 160, 34);
     styleMinimalButton(wifi);
   }
@@ -795,7 +798,7 @@ static void showWebUiInfo() {
 static void showSettings() {
   clearBody();
   styleMinimalPage();
-  makeLabel(body, "Setting", 28, 0x111111);
+  makeLabel(body, "Setting", 28, 0xF3F6FC);
   lv_obj_t *bt = makeButton(body, "Bluetooth", [](lv_event_t *) { showBluetooth(); }, nullptr, SCREEN_W - 28, 38);
   lv_obj_set_pos(bt, 8, 52); styleMinimalButton(bt);
   lv_obj_t *wifi = makeButton(body, "Wifi", [](lv_event_t *) { showWifi(); }, nullptr, SCREEN_W - 28, 38);
@@ -809,8 +812,8 @@ static void showSettings() {
 static void showPomodoro() {
   clearBody();
   styleMinimalPage();
-  makeLabel(body, "Pomodoro timer", 22, 0x111111);
-  lv_obj_t *time = makeLabel(body, timerRunning ? "Running" : "25:00", 28, 0x111111);
+  makeLabel(body, "Pomodoro timer", 22, 0xF3F6FC);
+  lv_obj_t *time = makeLabel(body, timerRunning ? "Running" : "25:00", 28, 0xF3F6FC);
   lv_obj_align(time, LV_ALIGN_CENTER, 0, -28);
   clockExtraLabel = time;
   if (!timerRunning) {
@@ -2076,13 +2079,13 @@ static void styleMinimalButton(lv_obj_t *b) {
 static void showAppLauncher() {
   clearBody();
   styleMinimalPage();
-  makeLabel(body, "Apps page", 28, 0x111111);
+  makeLabel(body, "Apps page", 28, 0xF3F6FC);
   lv_obj_t *timer = makeButton(body, "25\nPOMODORO TIMER", [](lv_event_t *) { showPomodoro(); }, nullptr, 132, 112);
   lv_obj_set_pos(timer, 8, 52);
   styleMinimalButton(timer);
   lv_obj_t *timerText = lv_obj_get_child(timer, 0);
   lv_obj_set_style_text_font(timerText, &lv_font_montserrat_20, 0);
-  lv_obj_t *more = makeLabel(body, "Some more apps", 20, 0x111111);
+  lv_obj_t *more = makeLabel(body, "Some more apps", 20, 0xF3F6FC);
   lv_obj_set_pos(more, 154, 92);
   const char *names[] = {"Clock", "Weather", "AI", "Companion", "Monitor", "Remote"};
   lv_event_cb_t callbacks[] = {
@@ -2106,12 +2109,12 @@ static void showHome() {
   struct tm ti;
   char timeBuf[16] = "--:--";
   if (getLocalTime(&ti, 10)) strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M%p", &ti);
-  lv_obj_t *wifi = makeLabel(body, WiFi.isConnected() ? "Wi-Fi" : "Wi-Fi off", 14, 0x111111);
+  lv_obj_t *wifi = makeLabel(body, WiFi.isConnected() ? "Wi-Fi" : "Wi-Fi off", 14, 0xF3F6FC);
   lv_obj_set_pos(wifi, 8, 4);
-  lv_obj_t *bt = makeLabel(body, btEnabled ? "Bluetooth" : "BT off", 14, 0x111111);
+  lv_obj_t *bt = makeLabel(body, btEnabled ? "Bluetooth" : "BT off", 14, 0xF3F6FC);
   lv_obj_set_pos(bt, 78, 4);
 
-  lv_obj_t *clock = makeLabel(body, timeBuf, 28, 0x000000);
+  lv_obj_t *clock = makeLabel(body, timeBuf, 28, 0xF3F6FC);
   lv_obj_set_width(clock, 190);
   lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
   lv_obj_align(clock, LV_ALIGN_CENTER, -22, -5);
