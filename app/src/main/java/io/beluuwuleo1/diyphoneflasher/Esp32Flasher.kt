@@ -33,8 +33,10 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
         images.forEachIndexed { imageIndex, image ->
             if (image.bytes.isEmpty()) throw IOException("${image.name} is empty.")
             progress(5 + (written * 90 / totalBytes), "Preparing ${image.name}…")
-            val eraseSize = ((image.bytes.size + SECTOR_SIZE - 1) / SECTOR_SIZE) * SECTOR_SIZE
-            val blocks = (eraseSize + BLOCK_SIZE - 1) / BLOCK_SIZE
+            val eraseSize = Esp32Protocol.flashEraseSize(image.bytes.size, SECTOR_SIZE)
+            // FLASH_BEGIN's packet count is based on the actual image byte count,
+            // not the sector-rounded erase size.
+            val blocks = Esp32Protocol.flashBlockCount(image.bytes.size, BLOCK_SIZE)
             val begin = ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN)
                 .putInt(eraseSize).putInt(blocks).putInt(BLOCK_SIZE).putInt(image.address).array()
             command(FLASH_BEGIN, begin, timeoutMs = 10000)
@@ -57,9 +59,14 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
             }
         }
         // End the complete multi-image download once, then reboot into the new firmware.
-        command(FLASH_END, intPayload(0), timeoutMs = 5000)
-        progress(98, "Firmware written. Restarting the board…")
-        progress(100, "Flash completed. The ESP32 is restarting.")
+        command(FLASH_END, Esp32Protocol.flashEndPayload(reboot = true), timeoutMs = 5000)
+        progress(98, "Firmware written. Resetting the board into normal boot…")
+        try {
+            resetToApplication()
+        } catch (e: Exception) {
+            throw IOException("Firmware was written, but automatic restart failed. Press the board's RESET/EN button to start it.", e)
+        }
+        progress(100, "Flash completed. The ESP32 has been restarted.")
     }
 
     private fun enterBootloader() {
@@ -149,6 +156,13 @@ internal class Esp32Flasher(private val port: UsbSerialPort) {
         throw IOException("Timed out waiting for ESP32. Check the USB cable and BOOT mode.")
     }
 
-    private fun intPayload(value: Int): ByteArray =
-        ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array()
+    private fun resetToApplication() {
+        // ESP32 ROM FLASH_END is not a reliable physical reset; force EN low/high
+        // while keeping GPIO0 high so the chip boots the flashed application.
+        port.setDTR(false)
+        port.setRTS(true)
+        SystemClock.sleep(100)
+        port.setRTS(false)
+        SystemClock.sleep(900)
+    }
 }
