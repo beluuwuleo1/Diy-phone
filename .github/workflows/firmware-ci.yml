@@ -3,6 +3,7 @@ name: Firmware build validation
 on:
   push:
     branches:
+      - main
       - "optimize/**"
   pull_request:
   workflow_dispatch:
