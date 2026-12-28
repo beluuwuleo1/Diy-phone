@@ -79,7 +79,7 @@ static bool timerRunning = false;
 static int mouseSensitivity = 3;
 static bool companionLandscape = true;
 static bool wifiYield = false;
-static uint32_t timerDuration = 300;
+static uint32_t timerDuration = 25 * 60;
 static uint32_t accentColor = 0x3478F6;
 static uint32_t wallpaperColor = 0x101827;
 static bool animationsEnabled = true;
@@ -643,7 +643,6 @@ static void classicGapCallback(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_
 }
 
 static void classicScanEvent(lv_event_t *) {
-  if (!btEnabled) startHidPeripheral();
   esp_bt_gap_register_callback(classicGapCallback);
   esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 8, 0);
 }
@@ -862,7 +861,7 @@ static void showStudyNotes() {
   prefs.end();
   strncpy(studyNotesBuffer,saved.c_str(),sizeof(studyNotesBuffer)-1);
   studyNotesArea=lv_textarea_create(body);
-  lv_obj_set_pos(studyNotesArea,8,34); lv_obj_set_size(studyNotesArea,SCREEN_W-28,126);
+  lv_obj_set_pos(studyNotesArea,8,34); lv_obj_set_size(studyNotesArea,SCREEN_W-28,98);
   lv_textarea_set_text(studyNotesArea,studyNotesBuffer);
   lv_textarea_set_placeholder_text(studyNotesArea,"Write or revise your notes...");
   lv_textarea_set_max_length(studyNotesArea,sizeof(studyNotesBuffer)-1);
@@ -870,7 +869,7 @@ static void showStudyNotes() {
   lv_obj_set_style_bg_color(studyNotesArea,lv_color_hex(0x172438),0);
   lv_obj_set_style_text_color(studyNotesArea,lv_color_hex(0xFFFFFF),0);
   lv_obj_t *keyboardObj=lv_keyboard_create(body);
-  lv_obj_set_size(keyboardObj,SCREEN_W-16,92); lv_obj_set_pos(keyboardObj,8,164);
+  lv_obj_set_size(keyboardObj,SCREEN_W-16,100); lv_obj_set_pos(keyboardObj,8,140);
   lv_keyboard_set_textarea(keyboardObj,studyNotesArea);
   lv_obj_t *save=makeButton(body,"Save notes",saveStudyNotes,nullptr,100,28);
   lv_obj_set_pos(save,SCREEN_W-112,4); styleMinimalButton(save);
@@ -910,11 +909,11 @@ static void showCalculator() {
   calculatorResultLabel=makeLabel(body,"Enter an expression",14,0x8EE0BD);
   lv_obj_set_pos(calculatorResultLabel,8,78);
   lv_obj_t *calc=makeButton(body,"Calculate",calculateExpression,area,110,34);
-  lv_obj_set_pos(calc,8,108); styleMinimalButton(calc);
+  lv_obj_set_pos(calc,8,76); styleMinimalButton(calc);
   lv_obj_t *back=makeButton(body,"Back to apps",[](lv_event_t *) { showAppLauncher(); },nullptr,110,30);
-  lv_obj_set_pos(back,8,154); styleMinimalButton(back);
+  lv_obj_set_pos(back,SCREEN_W-118,4); styleMinimalButton(back);
   lv_obj_t *keyboardObj=lv_keyboard_create(body);
-  lv_obj_set_size(keyboardObj,SCREEN_W-16,100); lv_obj_set_pos(keyboardObj,8,190);
+  lv_obj_set_size(keyboardObj,SCREEN_W-16,100); lv_obj_set_pos(keyboardObj,8,140);
   lv_keyboard_set_textarea(keyboardObj,area);
   lv_obj_add_flag(keyboardObj,LV_OBJ_FLAG_HIDDEN);
   lv_obj_add_event_cb(area,[](lv_event_t *e) {
@@ -1033,7 +1032,7 @@ void setup() {
   clockFace = prefs.getUChar("face", 0); homeFace = prefs.getUChar("homeFace", 0); homeFaceColor = prefs.getUInt("faceColor", 0xEAF3FF); githubWidgetEnabled = prefs.getBool("ghWidget", true);
   weatherLocation = prefs.getString("weatherCity", "Bangkok"); weatherLatitude = prefs.getDouble("weatherLat", 13.7563); weatherLongitude = prefs.getDouble("weatherLon", 100.5018);
   homeWidgetMode = prefs.getUChar("widgetMode", 0); homeClockStyle = prefs.getUChar("clockStyle", 0); mouseSensitivity = prefs.getInt("mouseSens", 3);
-  companionLandscape = prefs.getBool("compLand", true); wifiYield = prefs.getBool("wifiYield", false); timerDuration = prefs.getUInt("timerDur", 300); monitorVisible = prefs.getBool("monitor", false);
+  companionLandscape = prefs.getBool("compLand", true); wifiYield = prefs.getBool("wifiYield", false); timerDuration = prefs.getUInt("timerDur", 25 * 60); monitorVisible = prefs.getBool("monitor", false);
   backlightLevel = prefs.getUChar("bright", 220); accentColor = prefs.getUInt("accent", 0x3478F6); wallpaperColor = prefs.getUInt("wallpaper", 0x101827); use24Hour = prefs.getBool("24h", true); animationsEnabled = prefs.getBool("anim", true);
   prefs.end();
   WiFi.mode(WIFI_AP_STA);
