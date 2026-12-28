@@ -905,7 +905,7 @@ static void showAppLauncher() {
   clearBody(); styleMinimalPage();
   lv_obj_t *title=makeLabel(body,"APP LIBRARY",18,0xF3F6FC); lv_obj_set_pos(title,8,2);
   const char *names[]={"Clock","Wi-Fi","Bluetooth","Weather","AI Assistant","GitHub LIVE","Pomodoro","Calculator","System"};
-  const char *icons[]={LV_SYMBOL_HOME,LV_SYMBOL_WIFI,LV_SYMBOL_BLUETOOTH,LV_SYMBOL_GPS,LV_SYMBOL_EDIT,LV_SYMBOL_LOOP,LV_SYMBOL_PLAY,LV_SYMBOL_KEYBOARD,LV_SYMBOL_SETTINGS};
+  const char *icons[]={"CLK","NET","BT","WX","AI","GH","POM","CAL","SYS"};
   lv_event_cb_t callbacks[]={
     [](lv_event_t *) { showClock(); },
     [](lv_event_t *) { showWifi(); },
