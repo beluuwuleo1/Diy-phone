@@ -28,6 +28,11 @@ a{color:var(--green)}.hidden{display:none!important}
 .emu-actions a{display:inline-flex;align-items:center;justify-content:center;flex:1;min-height:46px;padding:12px 14px;border-radius:11px;border:1px solid #333;background:#151515;color:#fff;text-decoration:none;font-weight:700;text-align:center}
 .emu-actions a.primary-link{background:var(--green);border-color:var(--green);color:#080808}
 @media(min-width:600px){main{padding-top:42px}.card{padding:22px}}
+
+/* Absolute monochrome theme: every surface black, every glyph white. */
+*,*::before,*::after{color:#fff!important;background-color:#000!important;background-image:none!important;border-color:#000!important;box-shadow:none!important;text-shadow:none!important;}
+html,body,main,header,section,article,nav,aside,footer,div,button,input,select,textarea,pre,code,canvas{background:#000!important;color:#fff!important;}
+::placeholder{color:#fff!important;opacity:1!important}input,select,textarea{caret-color:#fff!important;outline-color:#fff!important}
 </style>
 </head>
 <body>
