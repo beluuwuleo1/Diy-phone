@@ -263,12 +263,12 @@ static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb,
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_size(b, width, height);
   lv_obj_set_style_bg_color(b, lv_color_hex(accentColor == 0 ? 0x202B3D : accentColor), LV_STATE_DEFAULT);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x30435F), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x000000), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x34435A), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x000000), 0);
   lv_obj_set_style_border_width(b, 1, 0);
   lv_obj_set_style_radius(b, 10, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0xF3F6FC), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
   lv_obj_t *l = lv_label_create(b);
   lv_label_set_text(l, txt);
@@ -282,6 +282,9 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 :root{--accent:#3478f6}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf1ff;font:14px system-ui}header{background:linear-gradient(110deg,#172e50,#245b99);padding:18px;position:sticky;top:0}main{padding:14px;max-width:980px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#141f30;border:1px solid #263750;border-radius:14px;padding:15px}.big{font-size:24px;font-weight:700}.muted{color:#9aabc2;font-size:12px}button{border:0;background:var(--accent);color:white;border-radius:9px;padding:10px 12px;margin:4px;cursor:pointer}input,select{width:100%;padding:9px;margin:5px 0;border-radius:8px;border:1px solid #40536c;background:#0b1524;color:#eaf1ff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{flex:1}.pill{display:inline-block;padding:5px 8px;background:#20334b;border-radius:20px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8eb;font-size:12px}.danger{background:#a83c48}.wide{width:100%}
 
 .share-card{grid-column:1/-1}.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.share-logo{font-size:20px;font-weight:800;letter-spacing:.2px}.share-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-tabs button{flex:1;min-width:100px}.share-panel{background:#0d1726;border:1px solid #2b405c;border-radius:12px;padding:12px;margin-top:10px}.share-peer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #263750;padding:10px 0}.share-peer:last-child{border:0}.share-progress{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin:10px 0}.share-progress>div{height:100%;width:0;background:#59d98b;transition:width .15s}.share-small{font-size:12px;color:#9aabc2;line-height:1.5}.share-state{padding:10px;border-radius:9px;background:#0b1524;border:1px solid #30435c;margin:8px 0;color:#c9d8eb}.share-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* Force all embedded dashboard surfaces to pure black and all text to pure white. */
+*,*::before,*::after{color:#fff!important;background-color:#000!important;background-image:none!important;border-color:#000!important;box-shadow:none!important;text-shadow:none!important}input,select,textarea,button{background:#000!important;color:#fff!important}
 </style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><nav class="row" style="max-width:980px;margin:8px auto;padding:0 14px"><button onclick="document.getElementById('deviceTop').scrollIntoView({behavior:'smooth'})">Dashboard</button><button onclick="document.getElementById('lotusShare').scrollIntoView({behavior:'smooth'})">Lotus Share</button><button onclick="document.getElementById('screenRemote').scrollIntoView({behavior:'smooth'})">Screen Mirror</button><button onclick="document.getElementById('backupTab').scrollIntoView({behavior:'smooth'})">Backup</button></nav><main>
 <section class="card" id="screenRemote"><h3>📺 Screen Mirror & Control</h3><p class="muted">Live CYD screen preview with touch/mouse control. Connect directly to the CYD over your local Wi-Fi.</p><div class="row"><input id="remotePin" inputmode="numeric" maxlength="6" placeholder="6-digit code shown on CYD"><button onclick="remotePair()">Pair device</button></div><div class="muted" id="remoteStatus">Open Apps → Remote Control on the CYD to view its pairing code.</div><div style="margin-top:10px;background:#05080e;border:1px solid #30435c;border-radius:12px;overflow:hidden"><canvas id="remoteCanvas" width="160" height="120" style="width:100%;display:block;aspect-ratio:4/3;touch-action:none;image-rendering:pixelated"></canvas></div><div class="row"><button onclick="remoteDisconnect()" class="danger">Disconnect remote session</button><span class="pill" id="remoteFps">Not connected</span></div><p class="muted">The stream is 160×120 RGB332 to conserve ESP32 bandwidth and RAM. The browser scales it up. No internet relay is involved.</p></section>
 <section class="card" id="backupTab"><h3>🗄️ Backup & Restore</h3><p class="muted">Export your DIY Phone settings to a JSON file, or import a backup to restore them. Wi-Fi passwords and AI API keys are not included.</p><div class="row"><button onclick="exportBackup()">Export backup</button><button onclick="document.getElementById('backupFile').click()">Choose backup file</button></div><input id="backupFile" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)"><div class="muted" id="backupStatus">No backup selected.</div></section>
@@ -388,7 +391,7 @@ refresh();loadGithub();loadAI();setInterval(refresh,3000);setInterval(loadGithub
 )DIYHTML";;
 
 static void setBlackStyle(lv_obj_t *obj) {
-  lv_obj_set_style_bg_color(obj, lv_color_hex(0xF3F6FC), 0);
+  lv_obj_set_style_bg_color(obj, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
   lv_obj_set_style_text_color(obj, lv_color_hex(0xFFFFFF), 0);
 }
@@ -405,10 +408,10 @@ static void clearBody() {
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
-  lv_obj_set_style_bg_color(body, lv_color_hex(0x0B111D), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(body, 0, 0);
-  lv_obj_set_style_text_color(body, lv_color_hex(0xF3F6FC), 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(0xFFFFFF), 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
@@ -430,12 +433,12 @@ static void setStatus() {
 
 static void makeShell() {
   root = lv_scr_act();
-  lv_obj_set_style_bg_color(root, lv_color_hex(0x0B111D), 0);
+  lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
   lv_obj_t *bar = lv_obj_create(root);
   lv_obj_set_size(bar, SCREEN_W, 26);
   lv_obj_set_pos(bar, 0, 0);
-  lv_obj_set_style_bg_color(bar, lv_color_hex(0x0B101B), 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(0x000000), 0);
   lv_obj_set_style_border_width(bar, 0, 0);
   lv_obj_set_style_pad_all(bar, 3, 0);
   statusTime = makeLabel(bar, "--:--", 14);
@@ -447,13 +450,13 @@ static void makeShell() {
   lv_obj_t *quick = lv_btn_create(bar);
   lv_obj_set_size(quick, 28, 22);
   lv_obj_align(quick, LV_ALIGN_RIGHT_MID, -34, 0);
-  lv_obj_set_style_bg_color(quick, lv_color_hex(0x202B3D), 0);
+  lv_obj_set_style_bg_color(quick, lv_color_hex(0x000000), 0);
   lv_obj_add_event_cb(quick, [](lv_event_t *) { showControlCenter(); }, LV_EVENT_CLICKED, nullptr);
   lv_obj_t *ql = lv_label_create(quick); lv_label_set_text(ql, LV_SYMBOL_SETTINGS); lv_obj_center(ql);
   lv_obj_t *home = lv_btn_create(bar);
   lv_obj_set_size(home, 32, 22);
   lv_obj_align(home, LV_ALIGN_RIGHT_MID, 0, 0);
-  lv_obj_set_style_bg_color(home, lv_color_hex(0x202020), 0);
+  lv_obj_set_style_bg_color(home, lv_color_hex(0x000000), 0);
   lv_obj_add_event_cb(home, homeEvent, LV_EVENT_CLICKED, nullptr);
   lv_obj_t *hl = lv_label_create(home); lv_label_set_text(hl, LV_SYMBOL_HOME); lv_obj_center(hl);
   clearBody();
@@ -664,8 +667,8 @@ static void showNotifications() {
   for(uint8_t i=0;i<notificationCount;i++) {
     lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,27);
     lv_obj_set_pos(card,8,43+i*30);
-    lv_obj_set_style_bg_color(card,lv_color_hex(0x142235),0);
-    lv_obj_set_style_border_color(card,lv_color_hex(0x26364B),0);
+    lv_obj_set_style_bg_color(card, lv_color_hex(0x000000),0);
+    lv_obj_set_style_border_color(card, lv_color_hex(0x000000),0);
     lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,9,0);
     lv_obj_t *label=makeLabel(card,notificationItems[i],10,0xE7EFFA);
     lv_obj_set_width(label,SCREEN_W-54); lv_label_set_long_mode(label,LV_LABEL_LONG_DOT); lv_obj_center(label);
@@ -846,8 +849,8 @@ static void showStudyNotes() {
   lv_textarea_set_placeholder_text(studyNotesArea,"Write or revise your notes...");
   lv_textarea_set_max_length(studyNotesArea,sizeof(studyNotesBuffer)-1);
   lv_textarea_set_one_line(studyNotesArea,false);
-  lv_obj_set_style_bg_color(studyNotesArea,lv_color_hex(0x172438),0);
-  lv_obj_set_style_text_color(studyNotesArea,lv_color_hex(0xFFFFFF),0);
+  lv_obj_set_style_bg_color(studyNotesArea, lv_color_hex(0x000000),0);
+  lv_obj_set_style_text_color(studyNotesArea, lv_color_hex(0xFFFFFF),0);
   lv_obj_t *keyboardObj=lv_keyboard_create(body);
   lv_obj_set_size(keyboardObj,SCREEN_W-16,100); lv_obj_set_pos(keyboardObj,8,140);
   lv_keyboard_set_textarea(keyboardObj,studyNotesArea);
@@ -884,8 +887,8 @@ static void showCalculator() {
   lv_obj_t *area=lv_textarea_create(body);
   lv_obj_set_pos(area,8,34); lv_obj_set_size(area,SCREEN_W-28,38);
   lv_textarea_set_one_line(area,true); lv_textarea_set_placeholder_text(area,"12 + 3");
-  lv_obj_set_style_bg_color(area,lv_color_hex(0x172438),0);
-  lv_obj_set_style_text_color(area,lv_color_hex(0xFFFFFF),0);
+  lv_obj_set_style_bg_color(area, lv_color_hex(0x000000),0);
+  lv_obj_set_style_text_color(area, lv_color_hex(0xFFFFFF),0);
   calculatorResultLabel=makeLabel(body,"Enter an expression",14,0x8EE0BD);
   lv_obj_set_pos(calculatorResultLabel,8,116);
   lv_obj_t *calc=makeButton(body,"Calculate",calculateExpression,area,110,34);
@@ -1125,7 +1128,7 @@ static void showMoreSettings() {
   // Use explicit coordinates instead of nested LVGL flex containers.
   // This keeps every control separated on the 320x240 CYD and allows
   // the page to scroll vertically when the full list is taller than the screen.
-  lv_obj_set_layout(body, LV_LAYOUT_NONE);
+  // LVGL 8.3 uses the default no-layout mode; no layout call is needed.
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
   lv_obj_set_scrollbar_mode(body, LV_SCROLLBAR_MODE_AUTO);
@@ -1914,7 +1917,7 @@ static void showRemoteControlCode() {
 }
 
 static void styleMinimalPage() {
-  lv_obj_set_style_bg_color(body, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
@@ -1923,12 +1926,12 @@ static void styleMinimalPage() {
 }
 
 static void styleMinimalButton(lv_obj_t *b) {
-  lv_obj_set_style_bg_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x111111), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(0x000000), 0);
   lv_obj_set_style_border_width(b, 1, 0);
   lv_obj_set_style_radius(b, 8, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0x111111), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
 }
 
 static void showHome() {
@@ -1944,9 +1947,9 @@ static void showHome() {
   lv_obj_t *face = lv_obj_create(body);
   lv_obj_set_size(face, SCREEN_W - 28, 142);
   lv_obj_align(face, LV_ALIGN_TOP_MID, 0, 3);
-  lv_obj_set_style_bg_color(face, lv_color_hex(0x111B2A), 0);
+  lv_obj_set_style_bg_color(face, lv_color_hex(0x000000), 0);
   lv_obj_set_style_bg_opa(face, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(face, lv_color_hex(0x26364B), 0);
+  lv_obj_set_style_border_color(face, lv_color_hex(0x000000), 0);
   lv_obj_set_style_border_width(face, 1, 0);
   lv_obj_set_style_radius(face, 24, 0);
   lv_obj_set_style_pad_all(face, 8, 0);
