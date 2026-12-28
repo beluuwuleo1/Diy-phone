@@ -881,7 +881,7 @@ static void showCalculator() {
   lv_obj_set_style_bg_color(area,lv_color_hex(0x172438),0);
   lv_obj_set_style_text_color(area,lv_color_hex(0xFFFFFF),0);
   calculatorResultLabel=makeLabel(body,"Enter an expression",14,0x8EE0BD);
-  lv_obj_set_pos(calculatorResultLabel,8,78);
+  lv_obj_set_pos(calculatorResultLabel,8,116);
   lv_obj_t *calc=makeButton(body,"Calculate",calculateExpression,area,110,34);
   lv_obj_set_pos(calc,8,76); styleMinimalButton(calc);
   lv_obj_t *back=makeButton(body,"Back to apps",[](lv_event_t *) { showAppLauncher(); },nullptr,110,30);
