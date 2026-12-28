@@ -1514,7 +1514,7 @@ static void startWebUi() {
     String ssid = webServer.arg("ssid"); String pass = webServer.arg("password");
     ssid.trim();
     if (!ssid.length() || ssid.length() > 32 || pass.length() > 63) {
-      webServer.send(400, "application/json", "{\\"ok\\":false,\\"message\\":\\"Enter a valid network name and password\\"}");
+      webServer.send(400, "application/json", "{\"ok\":false,\"message\":\"Enter a valid network name and password\"}");
       return;
     }
     prefs.begin("diy-phone", false);
@@ -1522,7 +1522,7 @@ static void startWebUi() {
     prefs.end();
     WiFi.mode(WIFI_AP_STA);
     WiFi.begin(ssid.c_str(), pass.c_str());
-    webServer.send(202, "application/json", "{\\"ok\\":true,\\"message\\":\\"Joining Wi-Fi. The setup hotspot will stay available.\\"}");
+    webServer.send(202, "application/json", "{\"ok\":true,\"message\":\"Joining Wi-Fi. The setup hotspot will stay available.\"}");
   });
   webServer.on("/api/wifi/scan", HTTP_POST, [](){
     if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\"ok\":false}");return;}
