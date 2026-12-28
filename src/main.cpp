@@ -1610,7 +1610,7 @@ static void showHome() {
   const int y = 155, w = (SCREEN_W - 40) / 3;
   lv_obj_t *apps = makeButton(body, LV_SYMBOL_LIST "\nApps", [](lv_event_t *) { showAppLauncher(); }, nullptr, w, 48);
   lv_obj_set_pos(apps, 8, y); styleMinimalButton(apps);
-  lv_obj_t *alerts = makeButton(body, LV_SYMBOL_BELL "\nAlerts", [](lv_event_t *) { showNotifications(); }, nullptr, w, 48);
+  lv_obj_t *alerts = makeButton(body, "Alerts", [](lv_event_t *) { showNotifications(); }, nullptr, w, 48);
   lv_obj_set_pos(alerts, 12 + w, y); styleMinimalButton(alerts);
   lv_obj_t *controls = makeButton(body, LV_SYMBOL_SETTINGS "\nControl", [](lv_event_t *) { showControlCenter(); }, nullptr, w, 48);
   lv_obj_set_pos(controls, 16 + w * 2, y); styleMinimalButton(controls);
