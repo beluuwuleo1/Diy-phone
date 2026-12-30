@@ -13,7 +13,7 @@ The CYD is a development prototype, not the final wrist-worn form factor. A comp
 ## Gadgetbridge compatibility
 Gadgetbridge is an Android companion application. It does not provide a universal protocol for arbitrary DIY watches. BLE advertising or HID pairing alone does not enable Gadgetbridge notifications or media controls.
 
-The plan is to implement a versioned BLE GATT protocol in this firmware and a matching device driver in a Gadgetbridge fork/upstream contribution. The interactive browser preview now demonstrates the intended display experience, but its sample alerts, caller and music track are fictional demo data. Until both sides exist, this firmware is not officially supported by Gadgetbridge. See WATCH_OS_DESIGN.md and GADGETBRIDGE_PROTOCOL.md.
+The plan is to implement a versioned BLE GATT protocol in this firmware and a matching device driver in a Gadgetbridge fork/upstream contribution. The actual CYD firmware now has an initial display-first LVGL UI pass, including a redesigned watch face, notification screen and honest media empty state. A browser preview is also available, but it is only a concept demo. The BLE GATT handler is still a scaffold and matching Gadgetbridge device support does not exist, so live phone data is not available. See WATCH_OS_DESIGN.md, GADGETBRIDGE_PROTOCOL.md and PROJECT_HANDOFF.md.
 
 ## Planned watch experience
 - Display-first experience: configurable watch faces, phone notifications, incoming-call display and music metadata/playback controls
@@ -23,13 +23,17 @@ The plan is to implement a versioned BLE GATT protocol in this firmware and a ma
 - Browser companion for setup, diagnostics and firmware updates
 
 ## Repository map
-- src/main.cpp — current ESP32 firmware; migration in progress
+- src/main.cpp — current ESP32 firmware and LVGL watch UI; migration in progress
 - include/board_config.h — existing CYD pin map
 - platformio.ini — ILI9341 and ST7789 PlatformIO environments
 - index.html — browser firmware tool; rebranding in progress
 - WATCH_OS_DESIGN.md — product, UI and architecture decisions
+- M3_EXPRESSIVE_UI_IMPLEMENTATION_PROMPT.md — reusable prompt for redesigning the actual firmware UI
 - GADGETBRIDGE_PROTOCOL.md — draft BLE integration contract
 - PROJECT_HANDOFF.md — current status, decisions, tests and next tasks
+
+## Material 3 Expressive UI direction
+The firmware UI is being adapted to Material 3 Expressive principles within the constraints of LVGL 8.3 and the 320×240 CYD display. The current firmware changes are an initial pass, not a complete redesign of every screen. The reusable implementation prompt documents the scope and design constraints. It applies to the watch firmware UI only; Gadgetbridge remains the intended Android companion.
 
 ## Build the existing prototype
 Requires PlatformIO Core:
