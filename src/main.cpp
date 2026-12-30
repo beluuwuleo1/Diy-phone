@@ -170,6 +170,21 @@ static const uint16_t GREEN = 0x07E0;
 static const uint16_t BLUE = 0x051F;
 static const uint16_t RED = 0xF800;
 
+// Material 3 Expressive-inspired dark roles. Values below are Orbit Watch
+// theme decisions, not official Material token values.
+static const uint32_t M3_BG = 0x111318;
+static const uint32_t M3_SURFACE = 0x1D1B20;
+static const uint32_t M3_SURFACE_CONTAINER = 0x211F26;
+static const uint32_t M3_SURFACE_HIGH = 0x2B2930;
+static const uint32_t M3_PRIMARY = 0xD0BCFF;
+static const uint32_t M3_ON_PRIMARY = 0x381E72;
+static const uint32_t M3_SECONDARY = 0xCCC2DC;
+static const uint32_t M3_TERTIARY = 0xEFB8C8;
+static const uint32_t M3_TEXT = 0xE6E1E9;
+static const uint32_t M3_TEXT_MUTED = 0xCAC4D0;
+static const uint32_t M3_OUTLINE = 0x49454F;
+static const uint32_t M3_SUCCESS = 0xA8DCC2;
+
 struct LabDevice { const char *name; const char *ip; const char *mac; bool blocked; };
 // Replace these examples with devices you own and an HTTP endpoint on your router.
 static LabDevice labDevices[] = {
@@ -267,13 +282,15 @@ static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uin
 static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *user = nullptr, int width = 135, int height = 38) {
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_size(b, width, height);
-  lv_obj_set_style_bg_color(b, lv_color_hex(accentColor == 0 ? 0x202B3D : accentColor), LV_STATE_DEFAULT);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x000000), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_SURFACE_HIGH), LV_STATE_DEFAULT);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_PRIMARY), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(M3_OUTLINE), 0);
   lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_radius(b, 10, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_radius(b, 20, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_TEXT), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_ON_PRIMARY), LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(b, 0, 0);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
   lv_obj_t *l = lv_label_create(b);
   lv_label_set_text(l, txt);
@@ -413,10 +430,10 @@ static void clearBody() {
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
-  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(M3_BG), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(body, 0, 0);
-  lv_obj_set_style_text_color(body, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(M3_TEXT), 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
@@ -438,12 +455,12 @@ static void setStatus() {
 
 static void makeShell() {
   root = lv_scr_act();
-  lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(root, lv_color_hex(M3_BG), 0);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
   lv_obj_t *bar = lv_obj_create(root);
   lv_obj_set_size(bar, SCREEN_W, 26);
   lv_obj_set_pos(bar, 0, 0);
-  lv_obj_set_style_bg_color(bar, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(M3_SURFACE), 0);
   lv_obj_set_style_border_width(bar, 0, 0);
   lv_obj_set_style_pad_all(bar, 3, 0);
   statusTime = makeLabel(bar, "--:--", 14);
@@ -751,16 +768,37 @@ static void showBluetooth() {
 static void showMediaStatus() {
   clearBody();
   styleMinimalPage();
-  lv_obj_t *title = makeLabel(body, "MEDIA DISPLAY", 18, 0xF3F6FC);
-  lv_obj_set_pos(title, 8, 8);
-  lv_obj_t *status = makeLabel(body, "Waiting for Gadgetbridge media driver", 12, 0xF2D35C);
-  lv_obj_set_pos(status, 8, 42);
-  lv_obj_t *detail = makeLabel(body, "The preview demonstrates track info and playback controls. Live phone metadata and commands need the Android driver and protocol implementation.", 11, 0x9AA9BC);
-  lv_obj_set_width(detail, SCREEN_W - 28);
+  lv_obj_t *title = makeLabel(body, "Now playing", 22, M3_TEXT);
+  lv_obj_set_pos(title, 8, 4);
+
+  lv_obj_t *player = lv_obj_create(body);
+  lv_obj_set_size(player, SCREEN_W - 16, 112);
+  lv_obj_set_pos(player, 0, 38);
+  lv_obj_set_style_bg_color(player, lv_color_hex(M3_SURFACE_CONTAINER), 0);
+  lv_obj_set_style_bg_opa(player, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(player, lv_color_hex(M3_OUTLINE), 0);
+  lv_obj_set_style_border_width(player, 1, 0);
+  lv_obj_set_style_radius(player, 24, 0);
+  lv_obj_clear_flag(player, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *icon = makeLabel(player, LV_SYMBOL_AUDIO, 28, M3_TERTIARY);
+  lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_t *empty = makeLabel(player, "No media information yet", 13, M3_TEXT);
+  lv_obj_set_width(empty, SCREEN_W - 48);
+  lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(empty, LV_ALIGN_CENTER, 0, 12);
+  lv_obj_t *detail = makeLabel(body,
+    "Track details and playback actions will appear when the Gadgetbridge device driver is implemented.",
+    10, M3_TEXT_MUTED);
+  lv_obj_set_width(detail, SCREEN_W - 24);
   lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(detail, 8, 68);
-  lv_obj_t *back = makeButton(body, "Back to watch", [](lv_event_t *) { showHome(); }, nullptr, 120, 32);
-  lv_obj_set_pos(back, 8, 155);
+  lv_obj_set_pos(detail, 8, 157);
+
+  lv_obj_t *connection = makeButton(body, "Connection details", [](lv_event_t *) { showBluetooth(); }, nullptr, 150, 32);
+  lv_obj_set_pos(connection, 8, 184);
+  styleMinimalButton(connection);
+  lv_obj_t *back = makeButton(body, "Back", [](lv_event_t *) { showHome(); }, nullptr, 76, 32);
+  lv_obj_set_pos(back, SCREEN_W - 88, 184);
   styleMinimalButton(back);
 }
 
@@ -774,26 +812,27 @@ static void pushNotification(const char *message) {
 
 static void showNotifications() {
   clearBody(); styleMinimalPage();
-  lv_obj_t *title=makeLabel(body,"NOTIFICATION CENTER",17,0xF3F6FC); lv_obj_set_pos(title,8,2);
+  lv_obj_t *title=makeLabel(body,"Notifications",21,M3_TEXT); lv_obj_set_pos(title,8,2);
   char countLine[36]; snprintf(countLine,sizeof(countLine),"%u recent alert%s",notificationCount,notificationCount==1?"":"s");
-  lv_obj_t *count=makeLabel(body,countLine,10,0x8EA3BD); lv_obj_set_pos(count,8,25);
+  lv_obj_t *count=makeLabel(body,countLine,10,M3_TEXT_MUTED); lv_obj_set_pos(count,8,28);
   if(!notificationCount) {
     lv_obj_t *empty=makeLabel(body,focusMode?"Focus mode is on · alerts paused":"You're all caught up",13,0x8EA3BD);
     lv_obj_align(empty,LV_ALIGN_CENTER,0,-8);
   }
   for(uint8_t i=0;i<notificationCount;i++) {
-    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,27);
-    lv_obj_set_pos(card,8,43+i*30);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x000000),0);
-    lv_obj_set_style_border_color(card, lv_color_hex(0x000000),0);
-    lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,9,0);
-    lv_obj_t *label=makeLabel(card,notificationItems[i],10,0xE7EFFA);
+    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,26);
+    lv_obj_set_pos(card,8,47+i*28);
+    lv_obj_set_style_bg_color(card, lv_color_hex(M3_SURFACE_CONTAINER),0);
+    lv_obj_set_style_border_color(card, lv_color_hex(M3_OUTLINE),0);
+    lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,14,0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *label=makeLabel(card,notificationItems[i],10,M3_TEXT);
     lv_obj_set_width(label,SCREEN_W-54); lv_label_set_long_mode(label,LV_LABEL_LONG_DOT); lv_obj_center(label);
   }
-  lv_obj_t *clear=makeButton(body,"Clear all",[](lv_event_t*){notificationCount=0;memset(notificationItems,0,sizeof(notificationItems));showNotifications();},nullptr,104,28);
-  lv_obj_set_pos(clear,8,196); styleMinimalButton(clear);
-  lv_obj_t *back=makeButton(body,"Back",[](lv_event_t*){showHome();},nullptr,90,28);
-  lv_obj_set_pos(back,SCREEN_W-98,196); styleMinimalButton(back);
+  lv_obj_t *clear=makeButton(body,"Clear all",[](lv_event_t*){notificationCount=0;memset(notificationItems,0,sizeof(notificationItems));showNotifications();},nullptr,104,30);
+  lv_obj_set_pos(clear,8,181); styleMinimalButton(clear);
+  lv_obj_t *back=makeButton(body,"Back",[](lv_event_t*){showHome();},nullptr,90,30);
+  lv_obj_set_pos(back,SCREEN_W-98,181); styleMinimalButton(back);
 }
 
 static void setScreenUpsideDown(bool upsideDown) {
@@ -885,7 +924,7 @@ static void showWebUiInfo() {
 static void showSettings() {
   clearBody(); styleMinimalPage();
   lv_obj_t *title = makeLabel(body, "Settings", 22, 0xF3F6FC); lv_obj_set_pos(title, 8, 5);
-  const char *names[] = {"Wi-Fi setup", "Web UI", "Bluetooth (paused)", "More settings", "Clock / set time"};
+  const char *names[] = {"Wi-Fi setup", "Web UI", "Phone connection", "More settings", "Clock / watch faces"};
   lv_event_cb_t cb[] = {
     [](lv_event_t *) { showWifi(); },
     [](lv_event_t *) { showWebUiInfo(); },
@@ -2034,8 +2073,9 @@ static void showRemoteControlCode() {
 }
 
 static void styleMinimalPage() {
-  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(M3_BG), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(M3_TEXT), 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
@@ -2043,19 +2083,22 @@ static void styleMinimalPage() {
 }
 
 static void styleMinimalButton(lv_obj_t *b) {
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_SURFACE_HIGH), LV_STATE_DEFAULT);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_PRIMARY), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(M3_OUTLINE), 0);
   lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_radius(b, 8, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_radius(b, 20, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_TEXT), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_ON_PRIMARY), LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(b, 0, 0);
 }
 
 static void showHome() {
   clearBody();
   styleMinimalPage();
 
-  // Orbit Watch: glanceable watch face, connection state and three large actions.
+  // Real LVGL home screen: glanceable time and primary actions.
   struct tm ti;
   char timeBuf[16] = "--:--", dateBuf[24] = "TIME NOT SET";
   if (getLocalTime(&ti, 10)) {
@@ -2063,37 +2106,44 @@ static void showHome() {
     strftime(dateBuf, sizeof(dateBuf), "%a  ·  %d %b", &ti);
   }
 
-  lv_obj_t *brand = makeLabel(body, "ORBIT WATCH", 11, 0x8EE0BD);
-  lv_obj_align(brand, LV_ALIGN_TOP_MID, 0, 2);
+  lv_obj_t *hero = lv_obj_create(body);
+  lv_obj_set_size(hero, SCREEN_W - 16, 132);
+  lv_obj_set_pos(hero, 0, 2);
+  lv_obj_set_style_bg_color(hero, lv_color_hex(M3_SURFACE_CONTAINER), 0);
+  lv_obj_set_style_bg_opa(hero, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(hero, lv_color_hex(M3_OUTLINE), 0);
+  lv_obj_set_style_border_width(hero, 1, 0);
+  lv_obj_set_style_radius(hero, 28, 0);
+  lv_obj_set_style_pad_all(hero, 10, 0);
+  lv_obj_clear_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
 
-  lv_obj_t *date = makeLabel(body, dateBuf, 13, 0x9AA9BC);
-  lv_obj_align(date, LV_ALIGN_TOP_MID, 0, 27);
+  lv_obj_t *brand = makeLabel(hero, "ORBIT WATCH", 11, M3_PRIMARY);
+  lv_obj_set_pos(brand, 4, 0);
+  lv_obj_t *date = makeLabel(hero, dateBuf, 12, M3_TEXT_MUTED);
+  lv_obj_set_pos(date, 4, 22);
   homeDateLabel = date;
 
-  lv_obj_t *clock = makeLabel(body, timeBuf, 52, 0xF5F8FF);
-  lv_obj_set_width(clock, SCREEN_W - 24);
+  lv_obj_t *clock = makeLabel(hero, timeBuf, 48, M3_TEXT);
+  lv_obj_set_width(clock, SCREEN_W - 48);
   lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(clock, LV_ALIGN_TOP_MID, 0, 48);
+  lv_obj_align(clock, LV_ALIGN_CENTER, 0, 1);
   homeClockLabel = clock;
 
   char statusLine[72];
-  snprintf(statusLine, sizeof(statusLine), "%s   ·   %s",
-           bleConnected ? "PHONE LINKED" : "PHONE NOT LINKED",
-           WiFi.isConnected() ? "WIFI" : "OFFLINE");
-  lv_obj_t *status = makeLabel(body, statusLine, 11,
-                               bleConnected ? 0x8EE0BD : 0x9AA9BC);
-  lv_obj_align(status, LV_ALIGN_TOP_MID, 0, 112);
+  snprintf(statusLine, sizeof(statusLine), "%s  ·  %s",
+           bleConnected ? "BLE LINKED" : "PHONE NOT LINKED",
+           WiFi.isConnected() ? "WI-FI" : "OFFLINE");
+  lv_obj_t *status = makeLabel(hero, statusLine, 10,
+                               bleConnected ? M3_SUCCESS : M3_TEXT_MUTED);
+  lv_obj_align(status, LV_ALIGN_BOTTOM_LEFT, 4, -1);
 
-  lv_obj_t *gb = makeLabel(body, "Gadgetbridge driver: not installed yet", 9, 0xF2D35C);
-  lv_obj_align(gb, LV_ALIGN_TOP_MID, 0, 133);
-
-  const int y = 165, w = (SCREEN_W - 36) / 3;
-  lv_obj_t *alerts = makeButton(body, "NOTIFS", [](lv_event_t *) { showNotifications(); }, nullptr, w, 43);
-  lv_obj_set_pos(alerts, 6, y); styleMinimalButton(alerts);
-  lv_obj_t *faces = makeButton(body, "FACES", [](lv_event_t *) { showClock(); }, nullptr, w, 43);
-  lv_obj_set_pos(faces, 12 + w, y); styleMinimalButton(faces);
-  lv_obj_t *media = makeButton(body, "MEDIA", [](lv_event_t *) { showMediaStatus(); }, nullptr, w, 43);
-  lv_obj_set_pos(media, 18 + w * 2, y); styleMinimalButton(media);
+  const int y = 145, gap = 6, w = (SCREEN_W - 16 - gap * 2) / 3;
+  lv_obj_t *alerts = makeButton(body, "Alerts", [](lv_event_t *) { showNotifications(); }, nullptr, w, 48);
+  lv_obj_set_pos(alerts, 0, y); styleMinimalButton(alerts);
+  lv_obj_t *faces = makeButton(body, "Faces", [](lv_event_t *) { showClock(); }, nullptr, w, 48);
+  lv_obj_set_pos(faces, w + gap, y); styleMinimalButton(faces);
+  lv_obj_t *media = makeButton(body, "Media", [](lv_event_t *) { showMediaStatus(); }, nullptr, w, 48);
+  lv_obj_set_pos(media, (w + gap) * 2, y); styleMinimalButton(media);
 
   lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
 }
