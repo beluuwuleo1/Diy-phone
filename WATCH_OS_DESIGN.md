@@ -24,10 +24,13 @@ The intended integration is a documented, versioned BLE GATT protocol in this fi
 HELLO/CAPABILITIES, TIME_SYNC, NOTIFICATION_UPSERT/DISMISS, MEDIA_STATE/COMMAND, PHONE_STATUS, WATCH_ACTION, ACK/ERROR. Freeze binary field layouts, fragmentation, retry/ack policy and maximum lengths in the protocol specification before implementation.
 
 ## Watch UI and navigation
-- Watch face: large time, date, connection, battery and one configurable complication.
+The product is a connected information display, not a step-counter-first fitness tracker. Do not add fake activity metrics to fill screen space.
+- Watch face: large time, date, connection, battery and one configurable complication; support selectable face layouts.
 - Notification timeline: newest first, readable cards and dismiss action.
+- Call display: incoming caller information and supported answer/decline actions where the Gadgetbridge device driver supports them.
+- Media display: current track/artist/playback state plus play/pause/next/previous and volume controls where supported.
 - Quick panel: brightness, Do Not Disturb, connection, battery and settings.
-- Apps: Timer, Stopwatch, Alarms, optional network-dependent Weather, Settings.
+- Apps: Media, Timer, Stopwatch, Alarms, optional network-dependent Weather, Settings.
 - Pairing states: not paired → advertising → awaiting Gadgetbridge → bonded → connected. Clearly show supported/unsupported features.
 - Gestures: swipe up for notifications, swipe down for quick panel, horizontal swipes for faces/complications, tap to open. Include visible back controls; gestures are never the only navigation.
 - Visual style: high-contrast dark UI, restrained accent, rounded cards, large touch targets, short labels and subtle transitions. No phone-style app grid on the watch face.
