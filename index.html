@@ -43,8 +43,8 @@ html,body,main,header,section,article,nav,aside,footer,div,button,input,select,t
   <button class="tab" id="tryTab" type="button" aria-selected="false">Watch preview</button>
  </nav>
  <section id="flashPanel">
- <h1>Flash your<br>CYD. <span style="color:var(--green)">Simply.</span></h1>
- <p class="sub">Install DIY Smartwatch firmware directly from your browser. Connect your ESP32-2432S028R over USB, select the matching display build, and flash.</p>
+ <h1>Flash your<br>watch prototype. <span style="color:var(--green)">Simply.</span></h1>
+ <p class="sub">Install Orbit Watch prototype firmware directly from your browser. Connect your ESP32-CYD over USB and select the matching display build. This is development firmware, not yet a Gadgetbridge-ready wearable.</p>
 
  <section class="card">
   <div class="cardhead"><span class="num">01</span><h2>FIRMWARE TARGET</h2></div>
@@ -63,7 +63,7 @@ html,body,main,header,section,article,nav,aside,footer,div,button,input,select,t
  <section class="card">
   <div class="cardhead"><span class="num">03</span><h2>FLASH FIRMWARE</h2></div>
   <label class="check"><input type="checkbox" id="confirm"> I understand that flashing replaces firmware currently installed on this ESP32. Wi-Fi settings stored in NVS may be affected if flash regions are erased.</label>
-  <button class="primary" id="flash" style="width:100%" disabled>Flash DIY Smartwatch</button>
+  <button class="primary" id="flash" style="width:100%" disabled>Flash Orbit Watch</button>
   <div class="progress"><div class="bar" id="bar"></div></div>
   <div class="small" id="progressText">Waiting for device and firmware.</div>
   <div class="status" id="flashStatus" style="margin-top:12px">Ready when you are.</div>
@@ -113,7 +113,7 @@ Waiting for action…</div>
    <p class="small"><a href="https://github.com/espressif/esp-emulator/blob/main/docs/guides/BROWSER.md" target="_blank" rel="noopener">Read the browser emulator guide ↗</a> · <a href="https://github.com/espressif/esp-emulator/blob/main/docs/guides/PARTS.md" target="_blank" rel="noopener">Learn about virtual hardware parts ↗</a></p>
   </div>
  </section>
- <div class="footer">DIY SMARTWATCH • OPEN-SOURCE ESP32 PROJECT</div>
+ <div class="footer">ORBIT WATCH • DIY SMARTWATCH DEVELOPMENT</div>
 </main>
 <script type="module">
 import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.8.0?bundle";
