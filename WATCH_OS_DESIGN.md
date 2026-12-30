@@ -33,7 +33,10 @@ The product is a connected information display, not a step-counter-first fitness
 - Apps: Media, Timer, Stopwatch, Alarms, optional network-dependent Weather, Settings.
 - Pairing states: not paired → advertising → awaiting Gadgetbridge → bonded → connected. Clearly show supported/unsupported features.
 - Gestures: swipe up for notifications, swipe down for quick panel, horizontal swipes for faces/complications, tap to open. Include visible back controls; gestures are never the only navigation.
-- Visual style: high-contrast dark UI, restrained accent, rounded cards, large touch targets, short labels and subtle transitions. No phone-style app grid on the watch face.
+- Visual style: adapt Material 3 Expressive to LVGL 8.3 using clear color roles, contained surfaces, contrasting shapes, selective emphasized typography, accessible contrast and purposeful motion. Keep large touch targets, short labels and calm information screens. Avoid phone-style app grids on the watch face.
+- Firmware UI status: the first real-LVGL pass now includes a contained watch-face hero, direct Alerts/Faces/Media actions, a restyled notification timeline and an honest media empty state. This is not yet a complete redesign of every firmware screen.
+- M3 adaptation: Material 3 Expressive is a design system reference, not a request to add Android Compose or Wear OS libraries to the ESP32 firmware. Exact official token values must be checked against the supplied M3 skill references; project-specific deviations must be labelled as design decisions.
+- Reusable implementation brief: see `M3_EXPRESSIVE_UI_IMPLEMENTATION_PROMPT.md`.
 
 ## Firmware architecture
 Separate WatchDisplay, WatchInput, WatchState, WatchBle, WatchProtocol, WatchUi and WatchStorage modules. Keep hardware drivers out of UI code. Never block the LVGL loop with BLE, Wi-Fi, HTTP or sensor operations. Preserve the old NVS namespace during migration and migrate settings deliberately.
