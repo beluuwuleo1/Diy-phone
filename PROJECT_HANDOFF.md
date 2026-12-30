@@ -2,6 +2,7 @@
 
 Last updated: 2026-12-31
 Active branch: smartwatch-reboot
+Draft pull request: #9 — https://github.com/beluuwuleo1/Diy-phone/pull/9
 Repository: beluuwuleo1/Diy-phone
 
 ## Current status
