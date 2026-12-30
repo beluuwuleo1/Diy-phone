@@ -33,11 +33,13 @@ Repository: beluuwuleo1/Diy-phone
 - PROJECT_HANDOFF.md — this record.
 
 ## Known limitations
-- src/main.cpp remains phone-era firmware; watch UI not implemented yet.
-- index.html and companion UI remain phone-era tools pending redesign.
+- Most app screens and web companion endpoints in src/main.cpp remain phone-era code; only the home screen and BLE startup path have been transitioned.
+- BLE GATT is a transport scaffold only. Command handling, security/bonding policy and phone-side integration are incomplete.
+- The interactive preview is illustrative, not a live firmware simulator.
 - Gadgetbridge Android-side driver does not exist.
 - Proposed protocol is not implemented or validated.
 - No wearable battery/charging or health sensors have been validated.
+- No PlatformIO compile result was available: no workflow run appeared for the branch commits.
 - No physical hardware tests were performed.
 
 ## Tests
