@@ -31,8 +31,10 @@ This is a logical frame. Transport must fragment and reassemble according to neg
 | TIME_SYNC | Phone → watch | Time and timezone |
 | NOTIFICATION_UPSERT | Phone → watch | New or updated notification |
 | NOTIFICATION_DISMISS | Phone → watch | Remove notification |
-| MEDIA_STATE | Phone → watch | Playback metadata/state |
+| MEDIA_STATE | Phone → watch | Playback metadata/state (track, artist, playback status) |
 | MEDIA_COMMAND | Watch → phone | Play, pause, next, previous, volume |
+| CALL_STATE | Phone → watch | Incoming/ongoing call state and caller display fields |
+| CALL_ACTION | Watch → phone | Supported answer/decline action |
 | PHONE_STATUS | Phone → watch | Phone connection and battery |
 | WATCH_ACTION | Watch → phone | User interaction |
 | ACK / ERROR | Both | Reliable operation result |
@@ -45,7 +47,7 @@ This is a logical frame. Transport must fragment and reassemble according to neg
 - Reject unknown major protocol versions and unsupported message types safely.
 
 ## Gadgetbridge work required
-A corresponding device type/coordinator and protocol handler must be implemented in Gadgetbridge itself or a maintained fork. It must cover discovery, bonding, connection lifecycle, notification delivery, media control, device state and user settings. The firmware-side GATT service alone cannot make this a fully supported watch in the official app.
+A corresponding device type/coordinator and protocol handler must be implemented in Gadgetbridge itself or a maintained fork. It must cover discovery, bonding, connection lifecycle, notification delivery/dismissal, call display/actions, media metadata/controls, device state and user settings. The firmware-side GATT service alone cannot make this a fully supported watch in the official app.
 
 ## Open decisions
-Finalize binary field layouts, string encoding, maximum lengths, fragmentation/retry/timeout policy, Android bonding behavior, Gadgetbridge package location, and actual sensor/battery hardware before implementation.
+Finalize binary field layouts, string encoding, maximum lengths, fragmentation/retry/timeout policy, Android bonding behavior and Gadgetbridge package location before implementation. This project is display-first; no step-count or health-data messages are planned for the current prototype.
