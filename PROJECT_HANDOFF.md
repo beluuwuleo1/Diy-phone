@@ -6,52 +6,45 @@ Draft pull request: #9 — https://github.com/beluuwuleo1/Diy-phone/pull/9
 Repository: beluuwuleo1/Diy-phone
 
 ## Current status
-- Repository identified; smartwatch-reboot branch created from main.
-- Existing product is a CYD-based DIY Phone/pocket dashboard, not a wearable watch.
-- Existing target: ESP32-2432S028R CYD, 2.8-inch 320×240 touch display, ILI9341/ST7789 variants.
-- Existing firmware uses Arduino + PlatformIO + LVGL 8.3 and includes BLE HID. BLE HID is not Gadgetbridge smartwatch support.
-- PROJECT_HANDOFF.md did not exist on main; this is the new source of truth for this branch.
+- The product direction is a display-first connected smartwatch, not a step-counter/fitness tracker.
+- Development target remains the ESP32-2432S028R CYD: 2.8-inch 320×240 touch display, ILI9341/ST7789 variants.
+- The CYD is a development prototype, not final wearable hardware.
+- Gadgetbridge is an Android companion app. A custom firmware GATT service alone is not Gadgetbridge compatibility.
 
 ## Completed this session
-- Defined DIY Smartwatch / Orbit Watch direction.
-- Documented CYD as a development prototype, not a finished wearable.
-- Defined the need for firmware BLE GATT and a matching Gadgetbridge-side device driver.
-- Drafted watch UI/navigation, modular firmware architecture, migration policy and validation gates.
-- Drafted a versioned GATT protocol proposal.
+- Expanded `preview.html` into an interactive display concept with notifications, music controls, incoming-call display, configurable watch-face layouts and complication selection.
+- Kept all preview phone data fictional and local; controls explicitly behave as demo interactions only.
+- Updated the firmware home screen shortcuts to Notifications, Faces and Media.
+- Added a firmware Media Display status page that clearly states the Android driver/protocol are not ready.
+- Updated the Bluetooth page to report connection/driver status instead of the obsolete "Bluetooth paused" text.
+- Updated README, watch design and protocol documents to specify the display-first direction and call/media message families.
+- Preserved work on `smartwatch-reboot`; `main` has not been changed.
 
 ## Decisions
-- Do not claim compatibility from BLE advertising or HID alone.
-- Gadgetbridge has no universal protocol for arbitrary DIY watches; a device implementation is required.
+- No step counter or health dashboard is planned for the current CYD prototype.
+- Do not invent health/activity metrics or imply sensors exist.
+- Do not claim notifications, call display or media control work with Gadgetbridge until the firmware protocol and matching Android device driver are implemented and tested.
+- The interactive preview is a concept/demo, not a live device simulator.
 - Preserve main and develop on smartwatch-reboot.
-- Preserve the old NVS namespace during migration.
-- Do not claim health metrics without validated sensors.
-- CYD remains the first development target; compact wearable hardware is a later milestone.
 
-## Files added/updated
-- README.md — product overview and compatibility status.
-- WATCH_OS_DESIGN.md — product/UI/architecture design.
-- GADGETBRIDGE_PROTOCOL.md — draft GATT/protocol contract.
-- PROJECT_HANDOFF.md — this record.
+## Current limitations
+- The BLE GATT implementation remains a transport scaffold. Incoming commands are validated but return "not implemented".
+- The matching Gadgetbridge Android device driver does not exist.
+- Live Android notifications, calls, track metadata and media commands are not yet available.
+- Firmware media page is a status/roadmap screen, not a working media client.
+- Most secondary firmware screens and web companion endpoints still contain phone-era functionality.
+- No PlatformIO compile result or physical hardware test has been recorded.
 
-## Known limitations
-- Most app screens and web companion endpoints in src/main.cpp remain phone-era code; only the home screen and BLE startup path have been transitioned.
-- BLE GATT is a transport scaffold only. Command handling, security/bonding policy and phone-side integration are incomplete.
-- The interactive preview is illustrative, not a live firmware simulator.
-- Gadgetbridge Android-side driver does not exist.
-- Proposed protocol is not implemented or validated.
-- No wearable battery/charging or health sensors have been validated.
-- No PlatformIO compile result was available: no workflow run appeared for the branch commits.
-- No physical hardware tests were performed.
-
-## Tests
-- Inspected repository metadata, README, PlatformIO config and firmware source.
-- Gadgetbridge documentation confirms there is no universal DIY-watch protocol and full integration requires device-specific support.
-- No PlatformIO compile or physical-device test was run.
+## Tests and validation
+- Reviewed current branch source and documentation before editing.
+- Updated the interactive preview and firmware UI source.
+- No PlatformIO build was run in this session; compile status remains unverified.
+- No physical CYD or Android/Gadgetbridge integration test was performed.
 
 ## Next tasks
-1. Rebrand and redesign the browser flasher/companion UI; remove phone-era labels and obsolete emulator claims.
-2. Replace the firmware home screen/navigation with the watch-first UI.
-3. Split BLE transport/protocol from UI and implement bounded framing.
-4. Create matching Gadgetbridge device-driver implementation/fork.
-5. Add protocol tests and compile both display variants.
-6. Update this handoff after each meaningful work session.
+1. Finalize the binary message schema, UTF-8/string bounds, fragmentation, acknowledgements and timeouts.
+2. Implement and test the firmware notification/media/call state handlers.
+3. Build a matching Gadgetbridge Android device driver in a maintained fork or upstream contribution.
+4. Add automated protocol tests and compile both ILI9341 and ST7789 targets.
+5. Test BLE discovery, bonding, reconnect, notifications, media and call flows on actual Android hardware.
+6. Continue removing phone-era screens and update this file after meaningful work.
