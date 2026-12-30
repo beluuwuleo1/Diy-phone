@@ -14,6 +14,7 @@
 #include <BLEServer.h>
 #include <BLEHIDDevice.h>
 #include <BLEUtils.h>
+#include <BLE2902.h>
 #include <esp_gap_bt_api.h>
 #include "board_config.h"
 
@@ -66,6 +67,9 @@ static BLEHIDDevice *hid = nullptr;
 static BLECharacteristic *keyReport = nullptr;
 static BLECharacteristic *mouseReport = nullptr;
 static BLECharacteristic *consumerReport = nullptr;
+static BLECharacteristic *watchCommandCharacteristic = nullptr;
+static BLECharacteristic *watchEventCharacteristic = nullptr;
+static BLEService *watchGattService = nullptr;
 static uint8_t clockFace = 0;
 static int manualHour = 12;
 static int manualMinute = 0;
@@ -575,7 +579,7 @@ static void showWifi() {
   WiFi.scanDelete();
 }
 
-class PhoneServerCallbacks : public BLEServerCallbacks {
+class WatchServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { bleConnected = true; }
   void onDisconnect(BLEServer *server) override { bleConnected = false; server->startAdvertising(); }
 };
@@ -588,23 +592,61 @@ static const uint8_t hidReportMap[] = {
   0x05,0x0C,0x09,0x01,0xA1,0x01,0x85,0x03,0x15,0x00,0x26,0xFF,0x03,0x19,0x00,0x2A,0xFF,0x03,0x75,0x10,0x95,0x01,0x81,0x00,0xC0
 };
 
-static void startHidPeripheral() {
-  if (hid) return;
-  BLEDevice::init("DIY Phone Remote");
+class WatchCommandCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *characteristic) override {
+    const std::string frame = characteristic->getValue();
+    // Validate the proposed Orbit Watch v1 frame envelope before accepting bytes.
+    if (frame.size() < 8 || frame.size() > 188) return;
+    const uint8_t *p = (const uint8_t *)frame.data();
+    if (p[0] != 'O' || p[1] != 'W' || p[2] != 1) return;
+    const uint16_t payloadLength = (uint16_t)p[6] | ((uint16_t)p[7] << 8);
+    if (payloadLength != frame.size() - 8) return;
+    // Transport scaffold only: application commands are not implemented yet.
+    // Return status 0x02 (not implemented), never pretend a notification/media
+    // command was processed before the Gadgetbridge driver and UI exist.
+    uint8_t reply[9] = {'O','W',1,0x7F,p[4],p[5],1,0,0x02};
+    if (watchEventCharacteristic && bleConnected) {
+      watchEventCharacteristic->setValue(reply, sizeof(reply));
+      watchEventCharacteristic->notify();
+    }
+  }
+};
+
+static void startWatchGatt() {
+  if (watchGattService) return;
+  BLEDevice::init("Orbit Watch");
   BLEServer *server = BLEDevice::createServer();
-  server->setCallbacks(new PhoneServerCallbacks());
-  hid = new BLEHIDDevice(server);
-  hid->manufacturer()->setValue("DIY Phone");
-  hid->pnp(0x02, 0x1234, 0x5678, 0x0110);
-  hid->hidInfo(0x00, 0x01);
-  hid->reportMap((uint8_t *)hidReportMap, sizeof(hidReportMap));
-  keyReport = hid->inputReport(1);
-  mouseReport = hid->inputReport(2);
-  consumerReport = hid->inputReport(3);
-  hid->startServices();
+  server->setCallbacks(new WatchServerCallbacks());
+
+  watchGattService = server->createService("7d2a0001-8f3b-4d91-a2c7-6c5e4b0a1000");
+  watchCommandCharacteristic = watchGattService->createCharacteristic(
+    "7d2a0002-8f3b-4d91-a2c7-6c5e4b0a1000",
+    BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+  );
+  watchCommandCharacteristic->setCallbacks(new WatchCommandCallbacks());
+  watchEventCharacteristic = watchGattService->createCharacteristic(
+    "7d2a0003-8f3b-4d91-a2c7-6c5e4b0a1000",
+    BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ
+  );
+  watchEventCharacteristic->addDescriptor(new BLE2902());
+  watchGattService->start();
+
+  BLEService *deviceInfo = server->createService(BLEUUID((uint16_t)0x180A));
+  BLECharacteristic *manufacturer = deviceInfo->createCharacteristic(
+    BLEUUID((uint16_t)0x2A29), BLECharacteristic::PROPERTY_READ);
+  manufacturer->setValue("DIY Smartwatch");
+  BLECharacteristic *model = deviceInfo->createCharacteristic(
+    BLEUUID((uint16_t)0x2A24), BLECharacteristic::PROPERTY_READ);
+  model->setValue("Orbit Watch CYD Prototype");
+  BLECharacteristic *revision = deviceInfo->createCharacteristic(
+    BLEUUID((uint16_t)0x2A26), BLECharacteristic::PROPERTY_READ);
+  revision->setValue("0.1.0-dev");
+  deviceInfo->start();
+
   BLEAdvertising *adv = server->getAdvertising();
-  adv->setAppearance(HID_KEYBOARD);
-  adv->addServiceUUID(hid->hidService()->getUUID());
+  adv->addServiceUUID(watchGattService->getUUID());
+  adv->addServiceUUID(deviceInfo->getUUID());
+  adv->setScanResponse(true);
   adv->start();
   btEnabled = true;
 }
@@ -1680,7 +1722,7 @@ static void startWebUi() {
   });
 
   webServer.begin(); webUiStarted=true;
-  Serial.printf("DIY Phone Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
+  Serial.printf("Orbit Watch Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
 }
 static void handleWebActions(){
   if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);saveAllSettings();}
@@ -1810,7 +1852,7 @@ static void showGithubLive() {
   uint32_t statusColor = strstr(status,"FAIL") ? RED : strstr(status,"SUCCESS") ? GREEN : 0xF2D35C;
   makeLabel(body,status,13,statusColor);
   makeLabel(body,detail,11,DIM);
-  makeLabel(body,"Recent commits · beluuwuleo1/Diy-phone",11,0xF2D35C);
+  makeLabel(body,"Recent commits · Orbit Watch project",11,0xF2D35C);
   if(!count) makeLabel(body,"Waiting for commit data...",10,DIM);
   for(uint8_t i=0;i<count;i++) makeLabel(body,commits[i],10,WHITE);
   makeButton(body,"Refresh",[](lv_event_t *){githubRefreshRequested=true;},nullptr,90,28);
@@ -1924,7 +1966,7 @@ static void flipperBleScan() {
   makeLabel(body, "BLE Scanner / Explorer", 17);
   makeLabel(body, "Scanning nearby advertisements...", 10, DIM);
   lv_timer_handler();
-  if (!btEnabled) startHidPeripheral();
+  if (!btEnabled) startWatchGatt();
   BLEScan *scan = BLEDevice::getScan();
   scan->setActiveScan(true);
   BLEScanResults results = scan->start(4, false);
@@ -1992,42 +2034,47 @@ static void styleMinimalButton(lv_obj_t *b) {
 static void showHome() {
   clearBody();
   styleMinimalPage();
-  // Watch-inspired home: compact clock face, glanceable status and three bottom actions.
+
+  // Orbit Watch: glanceable watch face, connection state and three large actions.
   struct tm ti;
   char timeBuf[16] = "--:--", dateBuf[24] = "TIME NOT SET";
   if (getLocalTime(&ti, 10)) {
     strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M %p", &ti);
-    strftime(dateBuf, sizeof(dateBuf), "%a, %d %b", &ti);
+    strftime(dateBuf, sizeof(dateBuf), "%a  ·  %d %b", &ti);
   }
-  lv_obj_t *face = lv_obj_create(body);
-  lv_obj_set_size(face, SCREEN_W - 28, 142);
-  lv_obj_align(face, LV_ALIGN_TOP_MID, 0, 3);
-  lv_obj_set_style_bg_color(face, lv_color_hex(0x000000), 0);
-  lv_obj_set_style_bg_opa(face, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(face, lv_color_hex(0x000000), 0);
-  lv_obj_set_style_border_width(face, 1, 0);
-  lv_obj_set_style_radius(face, 24, 0);
-  lv_obj_set_style_pad_all(face, 8, 0);
-  lv_obj_t *date = makeLabel(face, dateBuf, 12, 0x8EA3BD);
-  lv_obj_align(date, LV_ALIGN_TOP_MID, 0, 3);
-  lv_obj_t *clock = makeLabel(face, timeBuf, 36, 0xF5F8FF);
-  lv_obj_set_width(clock, SCREEN_W - 55);
-  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(clock, LV_ALIGN_CENTER, 0, -7);
-  homeClockLabel = clock;
-  homeDateLabel = date;
-  char glance[64];
-  snprintf(glance, sizeof(glance), "%s  ·  %s", WiFi.isConnected() ? "WIFI ONLINE" : "OFFLINE", btEnabled ? "BT ON" : "BT OFF");
-  lv_obj_t *status = makeLabel(face, glance, 11, WiFi.isConnected() ? 0x68DFA2 : 0x9AA9BC);
-  lv_obj_align(status, LV_ALIGN_BOTTOM_MID, 0, -2);
 
-  const int y = 155, w = (SCREEN_W - 40) / 3;
-  lv_obj_t *apps = makeButton(body, LV_SYMBOL_LIST "\nApps", [](lv_event_t *) { showAppLauncher(); }, nullptr, w, 48);
-  lv_obj_set_pos(apps, 8, y); styleMinimalButton(apps);
-  lv_obj_t *alerts = makeButton(body, "Alerts", [](lv_event_t *) { showNotifications(); }, nullptr, w, 48);
-  lv_obj_set_pos(alerts, 12 + w, y); styleMinimalButton(alerts);
-  lv_obj_t *controls = makeButton(body, LV_SYMBOL_SETTINGS "\nControl", [](lv_event_t *) { showControlCenter(); }, nullptr, w, 48);
-  lv_obj_set_pos(controls, 16 + w * 2, y); styleMinimalButton(controls);
+  lv_obj_t *brand = makeLabel(body, "ORBIT WATCH", 11, 0x8EE0BD);
+  lv_obj_align(brand, LV_ALIGN_TOP_MID, 0, 2);
+
+  lv_obj_t *date = makeLabel(body, dateBuf, 13, 0x9AA9BC);
+  lv_obj_align(date, LV_ALIGN_TOP_MID, 0, 27);
+  homeDateLabel = date;
+
+  lv_obj_t *clock = makeLabel(body, timeBuf, 52, 0xF5F8FF);
+  lv_obj_set_width(clock, SCREEN_W - 24);
+  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(clock, LV_ALIGN_TOP_MID, 0, 48);
+  homeClockLabel = clock;
+
+  char statusLine[72];
+  snprintf(statusLine, sizeof(statusLine), "%s   ·   %s",
+           bleConnected ? "PHONE LINKED" : "PHONE NOT LINKED",
+           WiFi.isConnected() ? "WIFI" : "OFFLINE");
+  lv_obj_t *status = makeLabel(body, statusLine, 11,
+                               bleConnected ? 0x8EE0BD : 0x9AA9BC);
+  lv_obj_align(status, LV_ALIGN_TOP_MID, 0, 112);
+
+  lv_obj_t *gb = makeLabel(body, "Gadgetbridge driver: not installed yet", 9, 0xF2D35C);
+  lv_obj_align(gb, LV_ALIGN_TOP_MID, 0, 133);
+
+  const int y = 165, w = (SCREEN_W - 36) / 3;
+  lv_obj_t *alerts = makeButton(body, "NOTIFS", [](lv_event_t *) { showNotifications(); }, nullptr, w, 43);
+  lv_obj_set_pos(alerts, 6, y); styleMinimalButton(alerts);
+  lv_obj_t *apps = makeButton(body, "APPS", [](lv_event_t *) { showAppLauncher(); }, nullptr, w, 43);
+  lv_obj_set_pos(apps, 12 + w, y); styleMinimalButton(apps);
+  lv_obj_t *quick = makeButton(body, "QUICK", [](lv_event_t *) { showControlCenter(); }, nullptr, w, 43);
+  lv_obj_set_pos(quick, 18 + w * 2, y); styleMinimalButton(quick);
+
   lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
 }
 
