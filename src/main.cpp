@@ -24,7 +24,7 @@ static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
 static Preferences prefs;
 static WebServer webServer(80);
 static bool webUiStarted = false;
-static const char *SETUP_AP_SSID = "DIY-Phone-Setup";
+static const char *SETUP_AP_SSID = "Orbit-Watch-Setup";
 static const char *SETUP_AP_PASS = "diyphone24";
 static uint32_t remotePairPin = 0;
 static uint32_t remoteSessionToken = 0;
@@ -282,7 +282,7 @@ static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb,
 }
 
 static const char WEB_UI[] PROGMEM = R"DIYHTML(
-<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DIY Phone</title><style>
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orbit Watch</title><style>
 :root{--accent:#3478f6}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf1ff;font:14px system-ui}header{background:linear-gradient(110deg,#172e50,#245b99);padding:18px;position:sticky;top:0}main{padding:14px;max-width:980px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#141f30;border:1px solid #263750;border-radius:14px;padding:15px}.big{font-size:24px;font-weight:700}.muted{color:#9aabc2;font-size:12px}button{border:0;background:var(--accent);color:white;border-radius:9px;padding:10px 12px;margin:4px;cursor:pointer}input,select{width:100%;padding:9px;margin:5px 0;border-radius:8px;border:1px solid #40536c;background:#0b1524;color:#eaf1ff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{flex:1}.pill{display:inline-block;padding:5px 8px;background:#20334b;border-radius:20px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8eb;font-size:12px}.danger{background:#a83c48}.wide{width:100%}
 
 .share-card{grid-column:1/-1}.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.share-logo{font-size:20px;font-weight:800;letter-spacing:.2px}.share-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-tabs button{flex:1;min-width:100px}.share-panel{background:#0d1726;border:1px solid #2b405c;border-radius:12px;padding:12px;margin-top:10px}.share-peer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #263750;padding:10px 0}.share-peer:last-child{border:0}.share-progress{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin:10px 0}.share-progress>div{height:100%;width:0;background:#59d98b;transition:width .15s}.share-small{font-size:12px;color:#9aabc2;line-height:1.5}.share-state{padding:10px;border-radius:9px;background:#0b1524;border:1px solid #30435c;margin:8px 0;color:#c9d8eb}.share-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -291,7 +291,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 *,*::before,*::after{color:#fff!important;background-color:#000!important;background-image:none!important;border-color:#000!important;box-shadow:none!important;text-shadow:none!important}input,select,textarea,button{background:#000!important;color:#fff!important}
 </style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><nav class="row" style="max-width:980px;margin:8px auto;padding:0 14px"><button onclick="document.getElementById('deviceTop').scrollIntoView({behavior:'smooth'})">Dashboard</button><button onclick="document.getElementById('lotusShare').scrollIntoView({behavior:'smooth'})">Lotus Share</button><button onclick="document.getElementById('screenRemote').scrollIntoView({behavior:'smooth'})">Screen Mirror</button><button onclick="document.getElementById('backupTab').scrollIntoView({behavior:'smooth'})">Backup</button></nav><main>
 <section class="card" id="screenRemote"><h3>📺 Screen Mirror & Control</h3><p class="muted">Live CYD screen preview with touch/mouse control. Connect directly to the CYD over your local Wi-Fi.</p><div class="row"><input id="remotePin" inputmode="numeric" maxlength="6" placeholder="6-digit code shown on CYD"><button onclick="remotePair()">Pair device</button></div><div class="muted" id="remoteStatus">Open Apps → Remote Control on the CYD to view its pairing code.</div><div style="margin-top:10px;background:#05080e;border:1px solid #30435c;border-radius:12px;overflow:hidden"><canvas id="remoteCanvas" width="160" height="120" style="width:100%;display:block;aspect-ratio:4/3;touch-action:none;image-rendering:pixelated"></canvas></div><div class="row"><button onclick="remoteDisconnect()" class="danger">Disconnect remote session</button><span class="pill" id="remoteFps">Not connected</span></div><p class="muted">The stream is 160×120 RGB332 to conserve ESP32 bandwidth and RAM. The browser scales it up. No internet relay is involved.</p></section>
-<section class="card" id="backupTab"><h3>🗄️ Backup & Restore</h3><p class="muted">Export your DIY Phone settings to a JSON file, or import a backup to restore them. Wi-Fi passwords and AI API keys are not included.</p><div class="row"><button onclick="exportBackup()">Export backup</button><button onclick="document.getElementById('backupFile').click()">Choose backup file</button></div><input id="backupFile" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)"><div class="muted" id="backupStatus">No backup selected.</div></section>
+<section class="card" id="backupTab"><h3>🗄️ Backup & Restore</h3><p class="muted">Export your Orbit Watch settings to a JSON file, or import a backup to restore them. Wi-Fi passwords and AI API keys are not included.</p><div class="row"><button onclick="exportBackup()">Export backup</button><button onclick="document.getElementById('backupFile').click()">Choose backup file</button></div><input id="backupFile" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)"><div class="muted" id="backupStatus">No backup selected.</div></section>
 <div class="card" id="deviceTop"><b>Device dashboard</b><div class="muted">Local network control · <span id="url">http://…</span> · Port 80</div><div class="row"><span class="pill" id="bt">Bluetooth: —</span><span class="pill" id="weather">Weather: —</span></div></div><br>
 <div class="grid">
 <section class="card"><h3>Device status</h3><div class="big" id="heap">—</div><div class="muted">Free heap</div><p>Wi-Fi: <b id="ssid">—</b> · <b id="rssi">—</b></p><p>IP: <b id="ip">—</b></p><p>Uptime: <b id="uptime">—</b></p><p>Bluetooth: <b id="btDetail">—</b></p></section>
@@ -300,7 +300,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <section class="card"><h3>Display & appearance</h3><label>Brightness</label><input id="bright" type="range" min="20" max="255" value="220" oninput="ctl('brightness',this.value)"><label>Accent color</label><input id="accent" type="color" value="#3478f6"><label>Wallpaper color</label><input id="wallpaper" type="color" value="#101827"><button onclick="saveAppearance()">Apply appearance</button><p class="muted">Changes are stored in device preferences.</p></section>
 <section class="card"><h3>Home widgets</h3><label>Home widget content</label><select id="widgetMode"><option value="0">Weather</option><option value="1">System status</option><option value="2">Date & calendar</option></select><label>GitHub widget</label><select id="ghWidget"><option value="1">Show</option><option value="0">Hide</option></select><button onclick="saveWidgets()">Save widgets</button></section>
 <section class="card"><h3>Weather location</h3><input id="city" placeholder="City or town"><button onclick="saveCity()">Search & save location</button><div class="muted" id="cityMsg">Current location is shown above.</div></section>
-<section class="card"><h3>📶 Wi-Fi setup</h3><p class="muted">Connect your phone to <b>DIY-Phone-Setup</b> (password: <b>diyphone24</b>), then open <b>http://192.168.4.1</b>. This private setup hotspot stays on while the CYD joins your home network.</p><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to find networks, then select one to connect.</div><label>Network name (SSID)</label><input id="wifiSsid" maxlength="32" placeholder="Choose a network above or type its name"><label>Wi-Fi password</label><input id="wifiPassword" type="password" maxlength="63" placeholder="Password for selected network"><button class="wide" onclick="joinWifi()">Connect CYD to Wi-Fi</button><div id="wifiSetupStatus" class="muted">Setup hotspot: http://192.168.4.1</div></section>
+<section class="card"><h3>📶 Wi-Fi setup</h3><p class="muted">Connect your phone to <b>Orbit-Watch-Setup</b> (password: <b>diyphone24</b>), then open <b>http://192.168.4.1</b>. This private setup hotspot stays on while the CYD joins your home network.</p><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to find networks, then select one to connect.</div><label>Network name (SSID)</label><input id="wifiSsid" maxlength="32" placeholder="Choose a network above or type its name"><label>Wi-Fi password</label><input id="wifiPassword" type="password" maxlength="63" placeholder="Password for selected network"><button class="wide" onclick="joinWifi()">Connect CYD to Wi-Fi</button><div id="wifiSetupStatus" class="muted">Setup hotspot: http://192.168.4.1</div></section>
 <section class="card"><h3>AI Assistant · OpenRouter</h3><label>OpenRouter API key</label><input id="aiKey" type="password" placeholder="sk-or-v1-…" autocomplete="new-password"><div class="muted" id="aiKeyState">Checking configuration…</div><label>Model ID</label><input id="aiModel" value="openai/gpt-4o-mini" placeholder="provider/model"><div class="row"><button onclick="saveAI()">Save AI settings</button><button class="danger" onclick="clearAI()">Forget key</button></div><p class="muted">The key is stored in CYD Preferences and is never sent back to this page. API usage may cost money; use an account with a spending limit. This Web UI has no login and uses local HTTP, so only configure a key on a trusted private network.</p></section>
 <section class="card"><h3>GitHub LIVE</h3><div id="ghStatus" class="big">Loading…</div><div id="ghDetail" class="muted"></div><pre id="commits">Fetching recent commits…</pre><button onclick="loadGithub()">Refresh GitHub</button></section>
 <section class="card"><h3>Saved settings viewer</h3><button onclick="loadSaved()">View saved settings</button><pre id="saved">Not loaded.</pre></section>
@@ -360,7 +360,7 @@ async function loadGithub(){try{let d=await api('/api/github');$('ghStatus').tex
 async function loadSaved(){try{$('saved').textContent=JSON.stringify(await api('/api/saved'),null,2)}catch(e){$('saved').textContent='Could not read saved settings'}}
 async function exportBackup(){const status=$('backupStatus');status.textContent='Preparing backup…';try{const data=await api('/api/backup');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='diy-phone-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);status.textContent='Backup exported successfully.'}catch(e){status.textContent='Export failed: '+e}}
 async function importBackupFile(input){const status=$('backupStatus');const file=input.files&&input.files[0];if(!file)return;try{const backup=JSON.parse(await file.text());if(backup.format!=='diy-phone-backup'||backup.version!==1||!backup.settings)throw Error('Unsupported backup format');if(!confirm('Import these settings? Current saved settings will be replaced, then the device will restart.'))return;status.textContent='Importing settings…';await api('/api/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(backup)});status.textContent='Imported. The device is restarting; reconnect in a moment.'}catch(e){status.textContent='Import failed: '+e}finally{input.value=''}}
-async function reboot(){if(!confirm('Restart the DIY Phone now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
+async function reboot(){if(!confirm('Restart the Orbit Watch now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
 async function speed(){ $('msg').textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});$('ping').textContent=Math.round(performance.now()-t)+' ms';let n=3000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();$('down').textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(300000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});$('up').textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';$('msg').textContent='Test complete'}catch(e){$('msg').textContent='Speed test endpoint unavailable'}}
 
 const share = {id:null,name:'Lotus device',pc:null,dc:null,remote:null,pollBusy:false,pendingAccept:null,incoming:null,parts:[],writer:null,writeChain:Promise.resolve(),received:0,sendBusy:false};
@@ -684,7 +684,7 @@ static void mouseRight(lv_event_t *) { sendMouse(0,0,2); sendMouse(0,0,0); }
 
 static void showCompanion() {
   clearBody();
-  makeLabel(body, "DIY Phone • Companion", 18);
+  makeLabel(body, "Orbit Watch • Companion", 18);
   makeButton(body, "Media", [](lv_event_t *) { showCompanion(); }, nullptr, 90, 30);
   makeButton(body, "Trackpad", [](lv_event_t *) {
     clearBody(); makeLabel(body, "Trackpad", 18);
@@ -1319,14 +1319,14 @@ static void aiRequestTask(void *parameter) {
       http.addHeader("Authorization", "Bearer " + key);
       http.addHeader("Content-Type", "application/json");
       http.addHeader("HTTP-Referer", "https://beluuwuleo1.github.io/Diy-phone/");
-      http.addHeader("X-Title", "DIY Phone CYD");
+      http.addHeader("X-Title", "Orbit Watch CYD");
       DynamicJsonDocument requestDoc(2048);
       requestDoc["model"] = model;
       requestDoc["max_tokens"] = 350;
       JsonArray messages = requestDoc.createNestedArray("messages");
       JsonObject systemMessage = messages.createNestedObject();
       systemMessage["role"] = "system";
-      systemMessage["content"] = "You are the helpful assistant built into DIY Phone. Keep answers concise and clear for a small screen.";
+      systemMessage["content"] = "You are the helpful assistant built into Orbit Watch. Keep answers concise and clear for a small screen.";
       JsonObject userMessage = messages.createNestedObject();
       userMessage["role"] = "user";
       userMessage["content"] = question;
@@ -1470,7 +1470,7 @@ static void startWebUi() {
   webServer.on("/api/status", HTTP_GET, [](){
     DynamicJsonDocument d(1024);
     d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():WiFi.softAPIP().toString(); d["wifi"]=WiFi.isConnected(); d["apIp"]=WiFi.softAPIP().toString();
-    d["ssid"]=WiFi.isConnected()?WiFi.SSID():"DIY-Phone-Setup"; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
+    d["ssid"]=WiFi.isConnected()?WiFi.SSID():"Orbit-Watch-Setup"; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
     d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
     d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
     d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
@@ -1549,7 +1549,7 @@ static void startWebUi() {
     prefs.end();
     WiFi.mode(WIFI_AP_STA);
     WiFi.begin(ssid.c_str(), password.c_str());
-    webServer.send(202, "application/json", "{\"ok\":true,\"message\":\"Connection started. Keep DIY-Phone-Setup connected and reopen the dashboard to check status.\"}");
+    webServer.send(202, "application/json", "{\"ok\":true,\"message\":\"Connection started. Keep Orbit-Watch-Setup connected and reopen the dashboard to check status.\"}");
   });
   webServer.on("/api/wifi/scan", HTTP_POST, [](){
     if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\"ok\":false}");return;}
@@ -1737,7 +1737,7 @@ static bool githubGet(const String &url, String &payload) {
   http.setTimeout(7000);
   if (!http.begin(client, url)) return false;
   http.addHeader("Accept", "application/vnd.github+json");
-  http.addHeader("User-Agent", "DIY-Phone-CYD");
+  http.addHeader("User-Agent", "Orbit-Watch-CYD");
   int code = http.GET();
   bool ok = code == HTTP_CODE_OK;
   if (ok) payload = http.getString();
