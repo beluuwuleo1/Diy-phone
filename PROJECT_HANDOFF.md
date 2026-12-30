@@ -38,7 +38,7 @@ Repository: beluuwuleo1/Diy-phone
 ## Tests and validation
 - Reviewed current branch source and documentation before editing.
 - Updated the interactive preview and firmware UI source.
-- No PlatformIO build was run in this session; compile status remains unverified.
+- GitHub Actions validation was triggered for this head commit: firmware build validation, web flasher build/deploy and Android flasher APK workflows were still running when this handoff was updated. Compile status remains unverified until they finish.
 - No physical CYD or Android/Gadgetbridge integration test was performed.
 
 ## Next tasks
