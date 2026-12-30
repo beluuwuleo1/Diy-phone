@@ -820,8 +820,8 @@ static void showNotifications() {
     lv_obj_align(empty,LV_ALIGN_CENTER,0,-8);
   }
   for(uint8_t i=0;i<notificationCount;i++) {
-    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,26);
-    lv_obj_set_pos(card,8,47+i*28);
+    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,23);
+    lv_obj_set_pos(card,8,45+i*26);
     lv_obj_set_style_bg_color(card, lv_color_hex(M3_SURFACE_CONTAINER),0);
     lv_obj_set_style_border_color(card, lv_color_hex(M3_OUTLINE),0);
     lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,14,0);
