@@ -210,6 +210,7 @@ static void showAppLauncher();
 static void homeGestureEvent(lv_event_t *e);
 static void showWidgetCustomizer(uint8_t widget);
 static void showNotifications();
+static void showMediaStatus();
 static void showAIApp();
 static void showRemoteControlCode();
 static void aiRequestTask(void *parameter);
@@ -733,14 +734,33 @@ static void showCompanion() {
 static void showBluetooth() {
   clearBody();
   styleMinimalPage();
-  lv_obj_t *title = makeLabel(body, "Bluetooth paused", 20, 0xF3F6FC);
+  lv_obj_t *title = makeLabel(body, "PHONE CONNECTION", 18, 0xF3F6FC);
   lv_obj_set_pos(title, 8, 8);
-  lv_obj_t *info = makeLabel(body, "Bluetooth is disabled for stability. This build focuses on offline study tools.", 13, DIM);
-  lv_obj_set_width(info, SCREEN_W - 28);
-  lv_label_set_long_mode(info, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(info, 8, 46);
-  lv_obj_t *back = makeButton(body, "Back to settings", [](lv_event_t *) { showSettings(); }, nullptr, 150, 34);
-  lv_obj_set_pos(back, 8, 110);
+  const char *state = bleConnected ? "BLE link connected" : "Waiting for phone link";
+  lv_obj_t *info = makeLabel(body, state, 13, bleConnected ? 0x8EE0BD : DIM);
+  lv_obj_set_pos(info, 8, 42);
+  lv_obj_t *detail = makeLabel(body, "Gadgetbridge driver is not installed. Pairing alone does not enable alerts or media sync.", 11, 0xF2D35C);
+  lv_obj_set_width(detail, SCREEN_W - 28);
+  lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(detail, 8, 68);
+  lv_obj_t *back = makeButton(body, "Back", [](lv_event_t *) { showSettings(); }, nullptr, 100, 30);
+  lv_obj_set_pos(back, 8, 145);
+  styleMinimalButton(back);
+}
+
+static void showMediaStatus() {
+  clearBody();
+  styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "MEDIA DISPLAY", 18, 0xF3F6FC);
+  lv_obj_set_pos(title, 8, 8);
+  lv_obj_t *status = makeLabel(body, "Waiting for Gadgetbridge media driver", 12, 0xF2D35C);
+  lv_obj_set_pos(status, 8, 42);
+  lv_obj_t *detail = makeLabel(body, "The preview demonstrates track info and playback controls. Live phone metadata and commands need the Android driver and protocol implementation.", 11, 0x9AA9BC);
+  lv_obj_set_width(detail, SCREEN_W - 28);
+  lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(detail, 8, 68);
+  lv_obj_t *back = makeButton(body, "Back to watch", [](lv_event_t *) { showHome(); }, nullptr, 120, 32);
+  lv_obj_set_pos(back, 8, 155);
   styleMinimalButton(back);
 }
 
@@ -2070,10 +2090,10 @@ static void showHome() {
   const int y = 165, w = (SCREEN_W - 36) / 3;
   lv_obj_t *alerts = makeButton(body, "NOTIFS", [](lv_event_t *) { showNotifications(); }, nullptr, w, 43);
   lv_obj_set_pos(alerts, 6, y); styleMinimalButton(alerts);
-  lv_obj_t *apps = makeButton(body, "APPS", [](lv_event_t *) { showAppLauncher(); }, nullptr, w, 43);
-  lv_obj_set_pos(apps, 12 + w, y); styleMinimalButton(apps);
-  lv_obj_t *quick = makeButton(body, "QUICK", [](lv_event_t *) { showControlCenter(); }, nullptr, w, 43);
-  lv_obj_set_pos(quick, 18 + w * 2, y); styleMinimalButton(quick);
+  lv_obj_t *faces = makeButton(body, "FACES", [](lv_event_t *) { showClock(); }, nullptr, w, 43);
+  lv_obj_set_pos(faces, 12 + w, y); styleMinimalButton(faces);
+  lv_obj_t *media = makeButton(body, "MEDIA", [](lv_event_t *) { showMediaStatus(); }, nullptr, w, 43);
+  lv_obj_set_pos(media, 18 + w * 2, y); styleMinimalButton(media);
 
   lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
 }
