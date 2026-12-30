@@ -13,14 +13,13 @@ The CYD is a development prototype, not the final wrist-worn form factor. A comp
 ## Gadgetbridge compatibility
 Gadgetbridge is an Android companion application. It does not provide a universal protocol for arbitrary DIY watches. BLE advertising or HID pairing alone does not enable Gadgetbridge notifications or media controls.
 
-The plan is to implement a versioned BLE GATT protocol in this firmware and a matching device driver in a Gadgetbridge fork/upstream contribution. Until both sides exist, this firmware is not officially supported by Gadgetbridge. See WATCH_OS_DESIGN.md and GADGETBRIDGE_PROTOCOL.md.
+The plan is to implement a versioned BLE GATT protocol in this firmware and a matching device driver in a Gadgetbridge fork/upstream contribution. The interactive browser preview now demonstrates the intended display experience, but its sample alerts, caller and music track are fictional demo data. Until both sides exist, this firmware is not officially supported by Gadgetbridge. See WATCH_OS_DESIGN.md and GADGETBRIDGE_PROTOCOL.md.
 
 ## Planned watch experience
-- Glanceable configurable watch faces
-- Notification timeline with dismiss actions
-- Quick panel for brightness, Do Not Disturb and connectivity
-- Timer, stopwatch, alarms and settings
-- Gadgetbridge-backed phone notifications and media controls after the Android driver exists
+- Display-first experience: configurable watch faces, phone notifications, incoming-call display and music metadata/playback controls
+- Notification timeline, quick panel, timer, stopwatch, alarms and settings
+- No step counter or health dashboard is planned for the current CYD prototype
+- Gadgetbridge-backed phone notifications, calls and media controls only after the Android driver and firmware protocol are implemented and tested
 - Browser companion for setup, diagnostics and firmware updates
 
 ## Repository map
