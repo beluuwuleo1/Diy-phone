@@ -1,6 +1,6 @@
 # Project Handoff — DIY Smartwatch / Orbit Watch
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 Active branch: smartwatch-reboot
 Draft pull request: #9 — https://github.com/beluuwuleo1/Diy-phone/pull/9
 Repository: beluuwuleo1/Diy-phone
@@ -9,48 +9,40 @@ Repository: beluuwuleo1/Diy-phone
 - Product direction: display-first connected smartwatch, not a step-counter/fitness tracker.
 - Development target: ESP32-2432S028R CYD, 2.8-inch 320×240 resistive touch, ILI9341/ST7789 variants.
 - CYD is a development prototype, not final wearable hardware.
-- Gadgetbridge is the intended Android companion. This repository is not implementing a separate Android companion app.
-- A custom firmware GATT service alone is not Gadgetbridge compatibility.
+- Gadgetbridge is the intended Android companion; a custom GATT service alone is not Gadgetbridge compatibility.
 
 ## Completed this session
-- Updated the actual firmware UI in `src/main.cpp`, not only the browser preview.
-- Added a Material 3 Expressive-inspired dark theme foundation to the LVGL firmware: named color roles, dark surface background, tonal button styling, rounded shapes and clearer contrast.
-- Reworked the real firmware home screen around a contained watch-face hero with live time/date, connection state and direct Alerts / Faces / Media actions.
-- Restyled the real firmware notification screen with clearer hierarchy and grouped rounded notification cards sized to fit the 320×240 screen.
-- Reworked the real firmware Media screen into an honest empty state; it no longer suggests sample track data or working media controls before Gadgetbridge integration exists.
-- Updated firmware settings labels to say Phone connection and Clock / watch faces.
-- Added `M3_EXPRESSIVE_UI_IMPLEMENTATION_PROMPT.md`, a reusable implementation prompt scoped to the actual CYD/LVGL firmware UI. It explicitly excludes a separate Gadgetbridge Android app and unrelated protocol/backend changes.
-- Kept the browser preview as a separate concept/demo; it is not the firmware implementation.
-- Preserved work on `smartwatch-reboot`; `main` has not been changed.
+- Inspected the existing PR #9 branch and read this handoff before changing the project.
+- Diagnosed the Pages workflow failure: the web-flasher validator requires a non-empty merged firmware image for each display target, but the Pages assembly job did not create those files.
+- Updated .github/workflows/pages.yml to use esptool to assemble merged.bin for both ILI9341 and ST7789 targets and verify each output is non-empty.
+- Kept the fix on the existing smartwatch-reboot branch; main was not changed.
+- Workflow fix commit: 624fda1f49652f735988ef811a4f6b0764f6c1d0.
 
 ## Decisions
 - No step counter or health dashboard is planned for the current CYD prototype.
 - Do not invent health/activity metrics, phone notifications, caller details, track metadata, or playback state.
 - BLE transport connection and Gadgetbridge compatibility must be shown as separate states.
-- Do not claim notifications, calls or media control work until the firmware protocol and matching Gadgetbridge support exist and are tested.
-- Material 3 Expressive is a design direction adapted to LVGL 8.3, not a claim that this embedded UI uses Android Compose or native Wear OS components.
-- Color values currently in firmware are Orbit Watch theme decisions, not asserted official M3 token values.
+- Do not claim notifications, calls or media control work until the protocol and matching Gadgetbridge support exist and are tested.
 - Preserve main and continue development on smartwatch-reboot.
 
 ## Current limitations
-- BLE GATT implementation remains a transport scaffold. Incoming commands are validated but return "not implemented".
+- BLE GATT implementation remains a transport scaffold; incoming commands are not implemented.
 - Matching Gadgetbridge device support does not exist.
 - Live Android notifications, calls, track metadata and media commands are not available.
 - The Media page is an honest empty state, not a working media client.
-- Most secondary firmware screens still need a full visual pass; the current change establishes shared theme foundations and updates the main watch, notifications and media surfaces.
 - The browser preview remains fictional local demo data and is not connected to the CYD or Gadgetbridge.
 
 ## Tests and validation
-- Reviewed the firmware, design docs and prior handoff before editing.
-- Inspected the resulting source and confirmed the new theme constants, home hero, notification card styling and media empty state are present.
-- No PlatformIO build result has been confirmed for this latest firmware commit yet.
-- No physical CYD display/touch test or Android/Gadgetbridge integration test was performed.
+- Latest PR #9 CI before this fix: both PlatformIO firmware build jobs succeeded; the Pages workflow failed specifically at "Validate web flasher and firmware manifest".
+- Inspected scripts/test-web-flasher.mjs and confirmed it requires both target merged.bin files.
+- Added merged-image assembly and non-empty checks to the Pages workflow. Commit is pushed; a new workflow run has not yet been observed, so the fix is not yet CI-verified.
+- No physical CYD or Android/Gadgetbridge integration test was performed.
 
 ## Next tasks
-1. Run `pio run -e cyd_ili9341` and `pio run -e cyd_st7789`; fix any UI compile issues.
-2. Continue applying the theme consistently to control center, app launcher, clock/watch-face selection, settings, and utility screens.
-3. Check layout clipping, touch target usability, color contrast and animation performance on the physical CYD.
-4. Finalize the binary message schema, UTF-8/string bounds, fragmentation, acknowledgements and timeouts.
-5. Implement firmware notification/media/call state handlers only after the protocol is finalized.
-6. Decide whether to contribute a matching Gadgetbridge device driver in a maintained upstream/fork project; do not claim support until tested.
+1. Verify the new Pages workflow run passes manifest validation and deployment steps.
+2. Run both PlatformIO environments and fix any compile issues.
+3. Continue the theme pass across control center, launcher, watch-face selection, settings and utilities.
+4. Test clipping, touch targets, contrast and animation on the physical CYD.
+5. Finalize the BLE message schema, bounds, fragmentation, acknowledgements and timeouts.
+6. Implement firmware notification/media/call handlers only after the protocol is finalized.
 7. Update this file after each meaningful coding session.
