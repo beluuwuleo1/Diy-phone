@@ -33,13 +33,16 @@ Repository: beluuwuleo1/Diy-phone
 - The browser preview remains fictional local demo data and is not connected to the CYD or Gadgetbridge.
 
 ## Tests and validation
+- Previous PR #9 run `53015692187` (2026-12-31): both PlatformIO firmware builds and merged-image assembly passed; validator failed with `JavaScript references missing DOM id: emuTarget`.
 - Latest PR #9 CI before this fix: both PlatformIO firmware build jobs succeeded; the Pages workflow failed specifically at "Validate web flasher and firmware manifest".
-- Inspected scripts/test-web-flasher.mjs and confirmed it requires both target merged.bin files.
-- Added merged-image assembly and non-empty checks to the Pages workflow. Commit is pushed; a new workflow run has not yet been observed, so the fix is not yet CI-verified.
+- Inspected scripts/test-web-flasher.mjs and confirmed it checks every DOM ID referenced through the `$()` helper.
+- Diagnosed the actual Pages validator failure from job logs: the page still registered a change handler on removed DOM IDs `emuTarget` and `downloadMerged`, throwing before firmware initialization.
+- Removed the stale merged-download handler from `index.html`; the supported flasher uses the selected display target and four manifest-listed images. The existing CI validator covers missing DOM IDs.
+- The Pages workflow already assembles and checks merged images for both display targets (commit `624fda1`).
 - No physical CYD or Android/Gadgetbridge integration test was performed.
 
 ## Next tasks
-1. Verify the new Pages workflow run passes manifest validation and deployment steps.
+1. Verify the new Pages workflow run after the stale-handler removal passes manifest validation and deployment steps.
 2. Run both PlatformIO environments and fix any compile issues.
 3. Continue the theme pass across control center, launcher, watch-face selection, settings and utilities.
 4. Test clipping, touch targets, contrast and animation on the physical CYD.
