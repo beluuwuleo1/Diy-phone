@@ -278,11 +278,6 @@ function selectTab(which) {
 }
 $("flashTab").addEventListener("click", () => selectTab("flash"));
 $("tryTab").addEventListener("click", () => selectTab("try"));
-$("emuTarget").addEventListener("change", () => {
-  const target = $("emuTarget").value;
-  $("downloadMerged").href = "./firmware/" + target + "/merged.bin";
-  $("downloadMerged").download = "orbit-watch-" + target + "-merged.bin";
-});
 $("connect").addEventListener("click", connectDevice);
 $("disconnect").addEventListener("click", disconnectDevice);
 $("flash").addEventListener("click", flashDevice);
