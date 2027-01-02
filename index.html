@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#050505">
-<title>DIY Phone • Web Flasher</title>
+<title>DIY Smartwatch • Web Flasher</title>
 <style>
 :root{color-scheme:dark;--bg:#000;--panel:#0b0b0b;--line:#242424;--muted:#858585;--white:#f5f5f5;--green:#b8ff62;--red:#ff6868}
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -15%,#171717 0,#000 55%);color:var(--white);font:15px Inter,system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}
@@ -29,27 +29,23 @@ a{color:var(--green)}.hidden{display:none!important}
 .emu-actions a.primary-link{background:var(--green);border-color:var(--green);color:#080808}
 @media(min-width:600px){main{padding-top:42px}.card{padding:22px}}
 
-/* Absolute monochrome theme: every surface black, every glyph white. */
-*,*::before,*::after{color:#fff!important;background-color:#000!important;background-image:none!important;border-color:#000!important;box-shadow:none!important;text-shadow:none!important;}
-html,body,main,header,section,article,nav,aside,footer,div,button,input,select,textarea,pre,code,canvas{background:#000!important;color:#fff!important;}
-::placeholder{color:#fff!important;opacity:1!important}input,select,textarea{caret-color:#fff!important;outline-color:#fff!important}
 </style>
 </head>
 <body>
 <main>
- <div class="top"><div class="brand">DIY PHONE <span style="color:#777">/ TOOLS</span></div><div class="pill">ESP32 WEB FLASHER</div></div>
+ <div class="top"><div class="brand">ORBIT WATCH <span style="color:#777">/ TOOLS</span></div><div class="pill">ESP32 WEB FLASHER</div></div>
  <nav class="tabs" aria-label="Project tools">
-  <button class="tab active" id="flashTab" type="button" aria-selected="true">Flash firmware</button>
-  <button class="tab" id="tryTab" type="button" aria-selected="false">Try it out!</button>
+  <button class="tab active" id="flashTab" type="button" aria-selected="true">Flash prototype</button>
+  <button class="tab" id="tryTab" type="button" aria-selected="false">Watch preview</button>
  </nav>
  <section id="flashPanel">
- <h1>Flash your<br>CYD. <span style="color:var(--green)">Simply.</span></h1>
- <p class="sub">Install DIY Phone firmware directly from your browser. Connect your ESP32-2432S028R over USB, select the matching display build, and flash.</p>
+ <h1>Flash your<br>watch prototype. <span style="color:var(--green)">Simply.</span></h1>
+ <p class="sub">Install Orbit Watch prototype firmware directly from your browser. Connect your ESP32-CYD over USB and select the matching display build. This is development firmware, not yet a Gadgetbridge-ready wearable.</p>
 
  <section class="card">
   <div class="cardhead"><span class="num">01</span><h2>FIRMWARE TARGET</h2></div>
   <label class="small" for="target">Display controller / build</label>
-  <select id="target"><option value="ili9341">CYD • ILI9341 (standard)</option><option value="st7789">CYD • ST7789 (verify your revision)</option></select>
+  <select id="target"><option value="ili9341">CYD prototype • ILI9341</option><option value="st7789">CYD prototype • ST7789</option></select>
   <p class="small" id="firmwareState">Checking for published firmware…</p>
  </section>
 
@@ -63,7 +59,7 @@ html,body,main,header,section,article,nav,aside,footer,div,button,input,select,t
  <section class="card">
   <div class="cardhead"><span class="num">03</span><h2>FLASH FIRMWARE</h2></div>
   <label class="check"><input type="checkbox" id="confirm"> I understand that flashing replaces firmware currently installed on this ESP32. Wi-Fi settings stored in NVS may be affected if flash regions are erased.</label>
-  <button class="primary" id="flash" style="width:100%" disabled>Flash DIY Phone</button>
+  <button class="primary" id="flash" style="width:100%" disabled>Flash Orbit Watch</button>
   <div class="progress"><div class="bar" id="bar"></div></div>
   <div class="small" id="progressText">Waiting for device and firmware.</div>
   <div class="status" id="flashStatus" style="margin-top:12px">Ready when you are.</div>
@@ -71,7 +67,7 @@ html,body,main,header,section,article,nav,aside,footer,div,button,input,select,t
 
  <section class="card">
   <div class="cardhead"><span class="num">04</span><h2>FLASH LOG</h2></div>
-  <div class="log" id="log">DIY Phone Web Flasher
+  <div class="log" id="log">DIY Smartwatch Web Flasher
 Waiting for action…</div>
  </section>
 
@@ -82,38 +78,22 @@ Waiting for action…</div>
  </section>
  </section>
  <section id="tryPanel" class="hidden">
-  <h1>Try it <span style="color:var(--green)">out.</span></h1>
-  <p class="sub">Explore the redesigned landscape DIY Phone interface. Tap the apps to preview their screens.</p>
+  <h1>Meet <span style="color:var(--green)">Orbit Watch.</span></h1>
+  <p class="sub">Explore the new watch-first interface. This is an interactive concept preview, not a live device connection.</p>
   <div class="card">
-   <div class="cardhead"><span class="num">LIVE</span><h2>DIY PHONE • SCREEN PREVIEW</h2></div>
-   <iframe src="./preview.html" title="Interactive DIY Phone screen preview" loading="lazy" style="display:block;width:100%;height:390px;border:1px solid #242424;border-radius:12px;background:#080b09"></iframe>
+   <div class="cardhead"><span class="num">LIVE</span><h2>ORBIT WATCH · INTERACTIVE PREVIEW</h2></div>
+   <iframe src="./preview.html" title="Interactive Orbit Watch interface preview" loading="lazy" style="display:block;width:100%;height:390px;border:1px solid #242424;border-radius:12px;background:#080b09"></iframe>
   </div>
   <div class="card">
-   <div class="cardhead"><span class="num">01</span><h2>GET YOUR EMULATOR FIRMWARE</h2></div>
-   <label class="small" for="emuTarget">Choose the matching CYD firmware build</label>
-   <select id="emuTarget">
-    <option value="ili9341">CYD • ILI9341</option>
-    <option value="st7789">CYD • ST7789</option>
-   </select>
-   <div class="emu-actions">
-    <a class="primary-link" id="downloadMerged" href="./firmware/ili9341/merged.bin" download="diy-phone-ili9341-merged.bin">Download emulator firmware</a>
-    <a href="https://espressif.github.io/esp-emulator/" target="_blank" rel="noopener">Open ESP32 emulator ↗</a>
-   </div>
-   <p class="small">In the emulator, choose the ESP32 chip, load the downloaded <code>.bin</code> in the Firmware box, then press Run. The emulator runs the compiled firmware itself, not a recreated UI.</p>
+   <div class="cardhead"><span class="num">INFO</span><h2>GADGETBRIDGE STATUS</h2></div>
+   <p class="small">The firmware now advertises an Orbit Watch BLE GATT development service. The matching Gadgetbridge Android device driver is not implemented yet, so notifications, media controls and health sync are not available. Pairing the BLE service alone does not make it a supported Gadgetbridge watch.</p>
   </div>
   <div class="card">
-   <div class="cardhead"><span class="num">02</span><h2>WHAT WORKS / WHAT DOESN'T</h2></div>
-   <p class="small"><strong style="color:#b8ff62">Real firmware execution:</strong> CPU, boot process, UART console, GPIO, and supported ESP32 peripherals are emulated by Espressif's emulator.</p>
-   <p class="small"><strong style="color:#fff">CYD display and touch:</strong> the ILI9341/ST7789 screen and XPT2046 touch controller are not wired into this emulator yet. The firmware can execute, but its actual phone screen won't be rendered and taps won't reach LVGL in this first version.</p>
-   <p class="small">Wi-Fi and Bluetooth support depend on the emulator's supported peripheral implementation and the firmware build. Hardware-specific behavior may differ from a physical CYD.</p>
-  </div>
-  <div class="card">
-   <div class="cardhead"><span class="num">03</span><h2>EMULATOR CONSOLE</h2></div>
-   <p class="small">The emulator provides a UART console, GPIO controls, CPU/register and memory views. Use the console to inspect startup logs and runtime errors.</p>
-   <p class="small"><a href="https://github.com/espressif/esp-emulator/blob/main/docs/guides/BROWSER.md" target="_blank" rel="noopener">Read the browser emulator guide ↗</a> · <a href="https://github.com/espressif/esp-emulator/blob/main/docs/guides/PARTS.md" target="_blank" rel="noopener">Learn about virtual hardware parts ↗</a></p>
+   <div class="cardhead"><span class="num">DEV</span><h2>PROTOTYPE HARDWARE</h2></div>
+   <p class="small">This first build targets the 2.8-inch ESP32 CYD development board. It is a large-screen prototype, not the final wrist-worn hardware. A compact board, small display and battery system are later hardware milestones.</p>
   </div>
  </section>
- <div class="footer">DIY PHONE • OPEN-SOURCE ESP32 PROJECT</div>
+ <div class="footer">ORBIT WATCH • DIY SMARTWATCH DEVELOPMENT</div>
 </main>
 <script type="module">
 import { ESPLoader, Transport } from "https://esm.sh/esptool-js@0.8.0?bundle";
@@ -298,11 +278,6 @@ function selectTab(which) {
 }
 $("flashTab").addEventListener("click", () => selectTab("flash"));
 $("tryTab").addEventListener("click", () => selectTab("try"));
-$("emuTarget").addEventListener("change", () => {
-  const target = $("emuTarget").value;
-  $("downloadMerged").href = "./firmware/" + target + "/merged.bin";
-  $("downloadMerged").download = "diy-phone-" + target + "-merged.bin";
-});
 $("connect").addEventListener("click", connectDevice);
 $("disconnect").addEventListener("click", disconnectDevice);
 $("flash").addEventListener("click", flashDevice);

@@ -66,6 +66,7 @@ jobs:
               0x8000 "${OUT}/partitions.bin" \
               0xe000 "${OUT}/boot_app0.bin" \
               0x10000 "${OUT}/firmware.bin"
+            test -s "${OUT}/merged.bin"
           done
 
           cat > site/firmware/manifest.json <<'JSON'

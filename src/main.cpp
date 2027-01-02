@@ -14,6 +14,7 @@
 #include <BLEServer.h>
 #include <BLEHIDDevice.h>
 #include <BLEUtils.h>
+#include <BLE2902.h>
 #include <esp_gap_bt_api.h>
 #include "board_config.h"
 
@@ -23,7 +24,7 @@ static XPT2046_Touchscreen touch(CYD_TOUCH_CS, CYD_TOUCH_IRQ);
 static Preferences prefs;
 static WebServer webServer(80);
 static bool webUiStarted = false;
-static const char *SETUP_AP_SSID = "DIY-Phone-Setup";
+static const char *SETUP_AP_SSID = "Orbit-Watch-Setup";
 static const char *SETUP_AP_PASS = "diyphone24";
 static uint32_t remotePairPin = 0;
 static uint32_t remoteSessionToken = 0;
@@ -66,6 +67,9 @@ static BLEHIDDevice *hid = nullptr;
 static BLECharacteristic *keyReport = nullptr;
 static BLECharacteristic *mouseReport = nullptr;
 static BLECharacteristic *consumerReport = nullptr;
+static BLECharacteristic *watchCommandCharacteristic = nullptr;
+static BLECharacteristic *watchEventCharacteristic = nullptr;
+static BLEService *watchGattService = nullptr;
 static uint8_t clockFace = 0;
 static int manualHour = 12;
 static int manualMinute = 0;
@@ -166,6 +170,21 @@ static const uint16_t GREEN = 0x07E0;
 static const uint16_t BLUE = 0x051F;
 static const uint16_t RED = 0xF800;
 
+// Material 3 Expressive-inspired dark roles. Values below are Orbit Watch
+// theme decisions, not official Material token values.
+static const uint32_t M3_BG = 0x111318;
+static const uint32_t M3_SURFACE = 0x1D1B20;
+static const uint32_t M3_SURFACE_CONTAINER = 0x211F26;
+static const uint32_t M3_SURFACE_HIGH = 0x2B2930;
+static const uint32_t M3_PRIMARY = 0xD0BCFF;
+static const uint32_t M3_ON_PRIMARY = 0x381E72;
+static const uint32_t M3_SECONDARY = 0xCCC2DC;
+static const uint32_t M3_TERTIARY = 0xEFB8C8;
+static const uint32_t M3_TEXT = 0xE6E1E9;
+static const uint32_t M3_TEXT_MUTED = 0xCAC4D0;
+static const uint32_t M3_OUTLINE = 0x49454F;
+static const uint32_t M3_SUCCESS = 0xA8DCC2;
+
 struct LabDevice { const char *name; const char *ip; const char *mac; bool blocked; };
 // Replace these examples with devices you own and an HTTP endpoint on your router.
 static LabDevice labDevices[] = {
@@ -206,6 +225,7 @@ static void showAppLauncher();
 static void homeGestureEvent(lv_event_t *e);
 static void showWidgetCustomizer(uint8_t widget);
 static void showNotifications();
+static void showMediaStatus();
 static void showAIApp();
 static void showRemoteControlCode();
 static void aiRequestTask(void *parameter);
@@ -262,13 +282,15 @@ static lv_obj_t *makeLabel(lv_obj_t *parent, const char *txt, int size = 14, uin
 static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb, void *user = nullptr, int width = 135, int height = 38) {
   lv_obj_t *b = lv_btn_create(parent);
   lv_obj_set_size(b, width, height);
-  lv_obj_set_style_bg_color(b, lv_color_hex(accentColor == 0 ? 0x202B3D : accentColor), LV_STATE_DEFAULT);
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x000000), LV_STATE_PRESSED);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_SURFACE_HIGH), LV_STATE_DEFAULT);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_PRIMARY), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(M3_OUTLINE), 0);
   lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_radius(b, 10, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_radius(b, 20, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_TEXT), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_ON_PRIMARY), LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(b, 0, 0);
   lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
   lv_obj_t *l = lv_label_create(b);
   lv_label_set_text(l, txt);
@@ -278,7 +300,7 @@ static lv_obj_t *makeButton(lv_obj_t *parent, const char *txt, lv_event_cb_t cb,
 }
 
 static const char WEB_UI[] PROGMEM = R"DIYHTML(
-<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>DIY Phone</title><style>
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Orbit Watch</title><style>
 :root{--accent:#3478f6}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#eaf1ff;font:14px system-ui}header{background:linear-gradient(110deg,#172e50,#245b99);padding:18px;position:sticky;top:0}main{padding:14px;max-width:980px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.card{background:#141f30;border:1px solid #263750;border-radius:14px;padding:15px}.big{font-size:24px;font-weight:700}.muted{color:#9aabc2;font-size:12px}button{border:0;background:var(--accent);color:white;border-radius:9px;padding:10px 12px;margin:4px;cursor:pointer}input,select{width:100%;padding:9px;margin:5px 0;border-radius:8px;border:1px solid #40536c;background:#0b1524;color:#eaf1ff}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row button{flex:1}.pill{display:inline-block;padding:5px 8px;background:#20334b;border-radius:20px;font-size:11px}pre{white-space:pre-wrap;overflow-wrap:anywhere;color:#c9d8eb;font-size:12px}.danger{background:#a83c48}.wide{width:100%}
 
 .share-card{grid-column:1/-1}.share-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.share-logo{font-size:20px;font-weight:800;letter-spacing:.2px}.share-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.share-tabs button{flex:1;min-width:100px}.share-panel{background:#0d1726;border:1px solid #2b405c;border-radius:12px;padding:12px;margin-top:10px}.share-peer{display:flex;align-items:center;gap:10px;justify-content:space-between;border-bottom:1px solid #263750;padding:10px 0}.share-peer:last-child{border:0}.share-progress{height:9px;background:#263750;border-radius:99px;overflow:hidden;margin:10px 0}.share-progress>div{height:100%;width:0;background:#59d98b;transition:width .15s}.share-small{font-size:12px;color:#9aabc2;line-height:1.5}.share-state{padding:10px;border-radius:9px;background:#0b1524;border:1px solid #30435c;margin:8px 0;color:#c9d8eb}.share-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -287,7 +309,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 *,*::before,*::after{color:#fff!important;background-color:#000!important;background-image:none!important;border-color:#000!important;box-shadow:none!important;text-shadow:none!important}input,select,textarea,button{background:#000!important;color:#fff!important}
 </style></head><body><header><b>▣ DIY PHONE · REMOTE DASHBOARD</b><span style="float:right" id="wifi">Connecting…</span></header><nav class="row" style="max-width:980px;margin:8px auto;padding:0 14px"><button onclick="document.getElementById('deviceTop').scrollIntoView({behavior:'smooth'})">Dashboard</button><button onclick="document.getElementById('lotusShare').scrollIntoView({behavior:'smooth'})">Lotus Share</button><button onclick="document.getElementById('screenRemote').scrollIntoView({behavior:'smooth'})">Screen Mirror</button><button onclick="document.getElementById('backupTab').scrollIntoView({behavior:'smooth'})">Backup</button></nav><main>
 <section class="card" id="screenRemote"><h3>📺 Screen Mirror & Control</h3><p class="muted">Live CYD screen preview with touch/mouse control. Connect directly to the CYD over your local Wi-Fi.</p><div class="row"><input id="remotePin" inputmode="numeric" maxlength="6" placeholder="6-digit code shown on CYD"><button onclick="remotePair()">Pair device</button></div><div class="muted" id="remoteStatus">Open Apps → Remote Control on the CYD to view its pairing code.</div><div style="margin-top:10px;background:#05080e;border:1px solid #30435c;border-radius:12px;overflow:hidden"><canvas id="remoteCanvas" width="160" height="120" style="width:100%;display:block;aspect-ratio:4/3;touch-action:none;image-rendering:pixelated"></canvas></div><div class="row"><button onclick="remoteDisconnect()" class="danger">Disconnect remote session</button><span class="pill" id="remoteFps">Not connected</span></div><p class="muted">The stream is 160×120 RGB332 to conserve ESP32 bandwidth and RAM. The browser scales it up. No internet relay is involved.</p></section>
-<section class="card" id="backupTab"><h3>🗄️ Backup & Restore</h3><p class="muted">Export your DIY Phone settings to a JSON file, or import a backup to restore them. Wi-Fi passwords and AI API keys are not included.</p><div class="row"><button onclick="exportBackup()">Export backup</button><button onclick="document.getElementById('backupFile').click()">Choose backup file</button></div><input id="backupFile" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)"><div class="muted" id="backupStatus">No backup selected.</div></section>
+<section class="card" id="backupTab"><h3>🗄️ Backup & Restore</h3><p class="muted">Export your Orbit Watch settings to a JSON file, or import a backup to restore them. Wi-Fi passwords and AI API keys are not included.</p><div class="row"><button onclick="exportBackup()">Export backup</button><button onclick="document.getElementById('backupFile').click()">Choose backup file</button></div><input id="backupFile" type="file" accept=".json,application/json" style="display:none" onchange="importBackupFile(this)"><div class="muted" id="backupStatus">No backup selected.</div></section>
 <div class="card" id="deviceTop"><b>Device dashboard</b><div class="muted">Local network control · <span id="url">http://…</span> · Port 80</div><div class="row"><span class="pill" id="bt">Bluetooth: —</span><span class="pill" id="weather">Weather: —</span></div></div><br>
 <div class="grid">
 <section class="card"><h3>Device status</h3><div class="big" id="heap">—</div><div class="muted">Free heap</div><p>Wi-Fi: <b id="ssid">—</b> · <b id="rssi">—</b></p><p>IP: <b id="ip">—</b></p><p>Uptime: <b id="uptime">—</b></p><p>Bluetooth: <b id="btDetail">—</b></p></section>
@@ -296,7 +318,7 @@ static const char WEB_UI[] PROGMEM = R"DIYHTML(
 <section class="card"><h3>Display & appearance</h3><label>Brightness</label><input id="bright" type="range" min="20" max="255" value="220" oninput="ctl('brightness',this.value)"><label>Accent color</label><input id="accent" type="color" value="#3478f6"><label>Wallpaper color</label><input id="wallpaper" type="color" value="#101827"><button onclick="saveAppearance()">Apply appearance</button><p class="muted">Changes are stored in device preferences.</p></section>
 <section class="card"><h3>Home widgets</h3><label>Home widget content</label><select id="widgetMode"><option value="0">Weather</option><option value="1">System status</option><option value="2">Date & calendar</option></select><label>GitHub widget</label><select id="ghWidget"><option value="1">Show</option><option value="0">Hide</option></select><button onclick="saveWidgets()">Save widgets</button></section>
 <section class="card"><h3>Weather location</h3><input id="city" placeholder="City or town"><button onclick="saveCity()">Search & save location</button><div class="muted" id="cityMsg">Current location is shown above.</div></section>
-<section class="card"><h3>📶 Wi-Fi setup</h3><p class="muted">Connect your phone to <b>DIY-Phone-Setup</b> (password: <b>diyphone24</b>), then open <b>http://192.168.4.1</b>. This private setup hotspot stays on while the CYD joins your home network.</p><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to find networks, then select one to connect.</div><label>Network name (SSID)</label><input id="wifiSsid" maxlength="32" placeholder="Choose a network above or type its name"><label>Wi-Fi password</label><input id="wifiPassword" type="password" maxlength="63" placeholder="Password for selected network"><button class="wide" onclick="joinWifi()">Connect CYD to Wi-Fi</button><div id="wifiSetupStatus" class="muted">Setup hotspot: http://192.168.4.1</div></section>
+<section class="card"><h3>📶 Wi-Fi setup</h3><p class="muted">Connect your phone to <b>Orbit-Watch-Setup</b> (password: <b>diyphone24</b>), then open <b>http://192.168.4.1</b>. This private setup hotspot stays on while the CYD joins your home network.</p><button onclick="scanWifi()">Scan nearby networks</button><div id="wifiResults" class="muted">Press scan to find networks, then select one to connect.</div><label>Network name (SSID)</label><input id="wifiSsid" maxlength="32" placeholder="Choose a network above or type its name"><label>Wi-Fi password</label><input id="wifiPassword" type="password" maxlength="63" placeholder="Password for selected network"><button class="wide" onclick="joinWifi()">Connect CYD to Wi-Fi</button><div id="wifiSetupStatus" class="muted">Setup hotspot: http://192.168.4.1</div></section>
 <section class="card"><h3>AI Assistant · OpenRouter</h3><label>OpenRouter API key</label><input id="aiKey" type="password" placeholder="sk-or-v1-…" autocomplete="new-password"><div class="muted" id="aiKeyState">Checking configuration…</div><label>Model ID</label><input id="aiModel" value="openai/gpt-4o-mini" placeholder="provider/model"><div class="row"><button onclick="saveAI()">Save AI settings</button><button class="danger" onclick="clearAI()">Forget key</button></div><p class="muted">The key is stored in CYD Preferences and is never sent back to this page. API usage may cost money; use an account with a spending limit. This Web UI has no login and uses local HTTP, so only configure a key on a trusted private network.</p></section>
 <section class="card"><h3>GitHub LIVE</h3><div id="ghStatus" class="big">Loading…</div><div id="ghDetail" class="muted"></div><pre id="commits">Fetching recent commits…</pre><button onclick="loadGithub()">Refresh GitHub</button></section>
 <section class="card"><h3>Saved settings viewer</h3><button onclick="loadSaved()">View saved settings</button><pre id="saved">Not loaded.</pre></section>
@@ -356,7 +378,7 @@ async function loadGithub(){try{let d=await api('/api/github');$('ghStatus').tex
 async function loadSaved(){try{$('saved').textContent=JSON.stringify(await api('/api/saved'),null,2)}catch(e){$('saved').textContent='Could not read saved settings'}}
 async function exportBackup(){const status=$('backupStatus');status.textContent='Preparing backup…';try{const data=await api('/api/backup');const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='diy-phone-backup-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(url);status.textContent='Backup exported successfully.'}catch(e){status.textContent='Export failed: '+e}}
 async function importBackupFile(input){const status=$('backupStatus');const file=input.files&&input.files[0];if(!file)return;try{const backup=JSON.parse(await file.text());if(backup.format!=='diy-phone-backup'||backup.version!==1||!backup.settings)throw Error('Unsupported backup format');if(!confirm('Import these settings? Current saved settings will be replaced, then the device will restart.'))return;status.textContent='Importing settings…';await api('/api/backup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(backup)});status.textContent='Imported. The device is restarting; reconnect in a moment.'}catch(e){status.textContent='Import failed: '+e}finally{input.value=''}}
-async function reboot(){if(!confirm('Restart the DIY Phone now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
+async function reboot(){if(!confirm('Restart the Orbit Watch now?'))return;await ctl('reboot');$('msg').textContent='Restart requested. Reconnect after the device boots.'}
 async function speed(){ $('msg').textContent='Testing…';try{let t=performance.now();await fetch('https://speed.cloudflare.com/__down?bytes=0',{cache:'no-store'});$('ping').textContent=Math.round(performance.now()-t)+' ms';let n=3000000;t=performance.now();let r=await fetch('https://speed.cloudflare.com/__down?bytes='+n,{cache:'no-store'});let b=await r.blob();$('down').textContent=(b.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';let u=new Blob([new Uint8Array(300000)]);t=performance.now();await fetch('https://speed.cloudflare.com/__up',{method:'POST',body:u});$('up').textContent=(u.size*8/((performance.now()-t)/1000)/1e6).toFixed(1)+' Mbps';$('msg').textContent='Test complete'}catch(e){$('msg').textContent='Speed test endpoint unavailable'}}
 
 const share = {id:null,name:'Lotus device',pc:null,dc:null,remote:null,pollBusy:false,pendingAccept:null,incoming:null,parts:[],writer:null,writeChain:Promise.resolve(),received:0,sendBusy:false};
@@ -408,10 +430,10 @@ static void clearBody() {
   body = lv_obj_create(root);
   lv_obj_set_size(body, SCREEN_W, SCREEN_H - 27);
   lv_obj_set_pos(body, 0, 27);
-  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(M3_BG), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
   lv_obj_set_style_border_width(body, 0, 0);
-  lv_obj_set_style_text_color(body, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(M3_TEXT), 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
@@ -433,12 +455,12 @@ static void setStatus() {
 
 static void makeShell() {
   root = lv_scr_act();
-  lv_obj_set_style_bg_color(root, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(root, lv_color_hex(M3_BG), 0);
   lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
   lv_obj_t *bar = lv_obj_create(root);
   lv_obj_set_size(bar, SCREEN_W, 26);
   lv_obj_set_pos(bar, 0, 0);
-  lv_obj_set_style_bg_color(bar, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(M3_SURFACE), 0);
   lv_obj_set_style_border_width(bar, 0, 0);
   lv_obj_set_style_pad_all(bar, 3, 0);
   statusTime = makeLabel(bar, "--:--", 14);
@@ -575,7 +597,7 @@ static void showWifi() {
   WiFi.scanDelete();
 }
 
-class PhoneServerCallbacks : public BLEServerCallbacks {
+class WatchServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *) override { bleConnected = true; }
   void onDisconnect(BLEServer *server) override { bleConnected = false; server->startAdvertising(); }
 };
@@ -588,23 +610,61 @@ static const uint8_t hidReportMap[] = {
   0x05,0x0C,0x09,0x01,0xA1,0x01,0x85,0x03,0x15,0x00,0x26,0xFF,0x03,0x19,0x00,0x2A,0xFF,0x03,0x75,0x10,0x95,0x01,0x81,0x00,0xC0
 };
 
-static void startHidPeripheral() {
-  if (hid) return;
-  BLEDevice::init("DIY Phone Remote");
+class WatchCommandCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic *characteristic) override {
+    const std::string frame = characteristic->getValue();
+    // Validate the proposed Orbit Watch v1 frame envelope before accepting bytes.
+    if (frame.size() < 8 || frame.size() > 188) return;
+    const uint8_t *p = (const uint8_t *)frame.data();
+    if (p[0] != 'O' || p[1] != 'W' || p[2] != 1) return;
+    const uint16_t payloadLength = (uint16_t)p[6] | ((uint16_t)p[7] << 8);
+    if (payloadLength != frame.size() - 8) return;
+    // Transport scaffold only: application commands are not implemented yet.
+    // Return status 0x02 (not implemented), never pretend a notification/media
+    // command was processed before the Gadgetbridge driver and UI exist.
+    uint8_t reply[9] = {'O','W',1,0x7F,p[4],p[5],1,0,0x02};
+    if (watchEventCharacteristic && bleConnected) {
+      watchEventCharacteristic->setValue(reply, sizeof(reply));
+      watchEventCharacteristic->notify();
+    }
+  }
+};
+
+static void startWatchGatt() {
+  if (watchGattService) return;
+  BLEDevice::init("Orbit Watch");
   BLEServer *server = BLEDevice::createServer();
-  server->setCallbacks(new PhoneServerCallbacks());
-  hid = new BLEHIDDevice(server);
-  hid->manufacturer()->setValue("DIY Phone");
-  hid->pnp(0x02, 0x1234, 0x5678, 0x0110);
-  hid->hidInfo(0x00, 0x01);
-  hid->reportMap((uint8_t *)hidReportMap, sizeof(hidReportMap));
-  keyReport = hid->inputReport(1);
-  mouseReport = hid->inputReport(2);
-  consumerReport = hid->inputReport(3);
-  hid->startServices();
+  server->setCallbacks(new WatchServerCallbacks());
+
+  watchGattService = server->createService("7d2a0001-8f3b-4d91-a2c7-6c5e4b0a1000");
+  watchCommandCharacteristic = watchGattService->createCharacteristic(
+    "7d2a0002-8f3b-4d91-a2c7-6c5e4b0a1000",
+    BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_NR
+  );
+  watchCommandCharacteristic->setCallbacks(new WatchCommandCallbacks());
+  watchEventCharacteristic = watchGattService->createCharacteristic(
+    "7d2a0003-8f3b-4d91-a2c7-6c5e4b0a1000",
+    BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ
+  );
+  watchEventCharacteristic->addDescriptor(new BLE2902());
+  watchGattService->start();
+
+  BLEService *deviceInfo = server->createService(BLEUUID((uint16_t)0x180A));
+  BLECharacteristic *manufacturer = deviceInfo->createCharacteristic(
+    BLEUUID((uint16_t)0x2A29), BLECharacteristic::PROPERTY_READ);
+  manufacturer->setValue("DIY Smartwatch");
+  BLECharacteristic *model = deviceInfo->createCharacteristic(
+    BLEUUID((uint16_t)0x2A24), BLECharacteristic::PROPERTY_READ);
+  model->setValue("Orbit Watch CYD Prototype");
+  BLECharacteristic *revision = deviceInfo->createCharacteristic(
+    BLEUUID((uint16_t)0x2A26), BLECharacteristic::PROPERTY_READ);
+  revision->setValue("0.1.0-dev");
+  deviceInfo->start();
+
   BLEAdvertising *adv = server->getAdvertising();
-  adv->setAppearance(HID_KEYBOARD);
-  adv->addServiceUUID(hid->hidService()->getUUID());
+  adv->addServiceUUID(watchGattService->getUUID());
+  adv->addServiceUUID(deviceInfo->getUUID());
+  adv->setScanResponse(true);
   adv->start();
   btEnabled = true;
 }
@@ -642,7 +702,7 @@ static void mouseRight(lv_event_t *) { sendMouse(0,0,2); sendMouse(0,0,0); }
 
 static void showCompanion() {
   clearBody();
-  makeLabel(body, "DIY Phone • Companion", 18);
+  makeLabel(body, "Orbit Watch • Companion", 18);
   makeButton(body, "Media", [](lv_event_t *) { showCompanion(); }, nullptr, 90, 30);
   makeButton(body, "Trackpad", [](lv_event_t *) {
     clearBody(); makeLabel(body, "Trackpad", 18);
@@ -691,14 +751,54 @@ static void showCompanion() {
 static void showBluetooth() {
   clearBody();
   styleMinimalPage();
-  lv_obj_t *title = makeLabel(body, "Bluetooth paused", 20, 0xF3F6FC);
+  lv_obj_t *title = makeLabel(body, "PHONE CONNECTION", 18, 0xF3F6FC);
   lv_obj_set_pos(title, 8, 8);
-  lv_obj_t *info = makeLabel(body, "Bluetooth is disabled for stability. This build focuses on offline study tools.", 13, DIM);
-  lv_obj_set_width(info, SCREEN_W - 28);
-  lv_label_set_long_mode(info, LV_LABEL_LONG_WRAP);
-  lv_obj_set_pos(info, 8, 46);
-  lv_obj_t *back = makeButton(body, "Back to settings", [](lv_event_t *) { showSettings(); }, nullptr, 150, 34);
-  lv_obj_set_pos(back, 8, 110);
+  const char *state = bleConnected ? "BLE link connected" : "Waiting for phone link";
+  lv_obj_t *info = makeLabel(body, state, 13, bleConnected ? 0x8EE0BD : DIM);
+  lv_obj_set_pos(info, 8, 42);
+  lv_obj_t *detail = makeLabel(body, "Gadgetbridge driver is not installed. Pairing alone does not enable alerts or media sync.", 11, 0xF2D35C);
+  lv_obj_set_width(detail, SCREEN_W - 28);
+  lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(detail, 8, 68);
+  lv_obj_t *back = makeButton(body, "Back", [](lv_event_t *) { showSettings(); }, nullptr, 100, 30);
+  lv_obj_set_pos(back, 8, 145);
+  styleMinimalButton(back);
+}
+
+static void showMediaStatus() {
+  clearBody();
+  styleMinimalPage();
+  lv_obj_t *title = makeLabel(body, "Now playing", 22, M3_TEXT);
+  lv_obj_set_pos(title, 8, 4);
+
+  lv_obj_t *player = lv_obj_create(body);
+  lv_obj_set_size(player, SCREEN_W - 16, 112);
+  lv_obj_set_pos(player, 0, 38);
+  lv_obj_set_style_bg_color(player, lv_color_hex(M3_SURFACE_CONTAINER), 0);
+  lv_obj_set_style_bg_opa(player, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(player, lv_color_hex(M3_OUTLINE), 0);
+  lv_obj_set_style_border_width(player, 1, 0);
+  lv_obj_set_style_radius(player, 24, 0);
+  lv_obj_clear_flag(player, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *icon = makeLabel(player, LV_SYMBOL_AUDIO, 28, M3_TERTIARY);
+  lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 10);
+  lv_obj_t *empty = makeLabel(player, "No media information yet", 13, M3_TEXT);
+  lv_obj_set_width(empty, SCREEN_W - 48);
+  lv_obj_set_style_text_align(empty, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(empty, LV_ALIGN_CENTER, 0, 12);
+  lv_obj_t *detail = makeLabel(body,
+    "Track details and playback actions will appear when the Gadgetbridge device driver is implemented.",
+    10, M3_TEXT_MUTED);
+  lv_obj_set_width(detail, SCREEN_W - 24);
+  lv_label_set_long_mode(detail, LV_LABEL_LONG_WRAP);
+  lv_obj_set_pos(detail, 8, 157);
+
+  lv_obj_t *connection = makeButton(body, "Connection details", [](lv_event_t *) { showBluetooth(); }, nullptr, 150, 32);
+  lv_obj_set_pos(connection, 8, 184);
+  styleMinimalButton(connection);
+  lv_obj_t *back = makeButton(body, "Back", [](lv_event_t *) { showHome(); }, nullptr, 76, 32);
+  lv_obj_set_pos(back, SCREEN_W - 88, 184);
   styleMinimalButton(back);
 }
 
@@ -712,26 +812,27 @@ static void pushNotification(const char *message) {
 
 static void showNotifications() {
   clearBody(); styleMinimalPage();
-  lv_obj_t *title=makeLabel(body,"NOTIFICATION CENTER",17,0xF3F6FC); lv_obj_set_pos(title,8,2);
+  lv_obj_t *title=makeLabel(body,"Notifications",21,M3_TEXT); lv_obj_set_pos(title,8,2);
   char countLine[36]; snprintf(countLine,sizeof(countLine),"%u recent alert%s",notificationCount,notificationCount==1?"":"s");
-  lv_obj_t *count=makeLabel(body,countLine,10,0x8EA3BD); lv_obj_set_pos(count,8,25);
+  lv_obj_t *count=makeLabel(body,countLine,10,M3_TEXT_MUTED); lv_obj_set_pos(count,8,28);
   if(!notificationCount) {
     lv_obj_t *empty=makeLabel(body,focusMode?"Focus mode is on · alerts paused":"You're all caught up",13,0x8EA3BD);
     lv_obj_align(empty,LV_ALIGN_CENTER,0,-8);
   }
   for(uint8_t i=0;i<notificationCount;i++) {
-    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,27);
-    lv_obj_set_pos(card,8,43+i*30);
-    lv_obj_set_style_bg_color(card, lv_color_hex(0x000000),0);
-    lv_obj_set_style_border_color(card, lv_color_hex(0x000000),0);
-    lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,9,0);
-    lv_obj_t *label=makeLabel(card,notificationItems[i],10,0xE7EFFA);
+    lv_obj_t *card=lv_obj_create(body); lv_obj_set_size(card,SCREEN_W-32,23);
+    lv_obj_set_pos(card,8,45+i*26);
+    lv_obj_set_style_bg_color(card, lv_color_hex(M3_SURFACE_CONTAINER),0);
+    lv_obj_set_style_border_color(card, lv_color_hex(M3_OUTLINE),0);
+    lv_obj_set_style_border_width(card,1,0); lv_obj_set_style_radius(card,14,0);
+    lv_obj_clear_flag(card, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *label=makeLabel(card,notificationItems[i],10,M3_TEXT);
     lv_obj_set_width(label,SCREEN_W-54); lv_label_set_long_mode(label,LV_LABEL_LONG_DOT); lv_obj_center(label);
   }
-  lv_obj_t *clear=makeButton(body,"Clear all",[](lv_event_t*){notificationCount=0;memset(notificationItems,0,sizeof(notificationItems));showNotifications();},nullptr,104,28);
-  lv_obj_set_pos(clear,8,196); styleMinimalButton(clear);
-  lv_obj_t *back=makeButton(body,"Back",[](lv_event_t*){showHome();},nullptr,90,28);
-  lv_obj_set_pos(back,SCREEN_W-98,196); styleMinimalButton(back);
+  lv_obj_t *clear=makeButton(body,"Clear all",[](lv_event_t*){notificationCount=0;memset(notificationItems,0,sizeof(notificationItems));showNotifications();},nullptr,104,30);
+  lv_obj_set_pos(clear,8,181); styleMinimalButton(clear);
+  lv_obj_t *back=makeButton(body,"Back",[](lv_event_t*){showHome();},nullptr,90,30);
+  lv_obj_set_pos(back,SCREEN_W-98,181); styleMinimalButton(back);
 }
 
 static void setScreenUpsideDown(bool upsideDown) {
@@ -823,7 +924,7 @@ static void showWebUiInfo() {
 static void showSettings() {
   clearBody(); styleMinimalPage();
   lv_obj_t *title = makeLabel(body, "Settings", 22, 0xF3F6FC); lv_obj_set_pos(title, 8, 5);
-  const char *names[] = {"Wi-Fi setup", "Web UI", "Bluetooth (paused)", "More settings", "Clock / set time"};
+  const char *names[] = {"Wi-Fi setup", "Web UI", "Phone connection", "More settings", "Clock / watch faces"};
   lv_event_cb_t cb[] = {
     [](lv_event_t *) { showWifi(); },
     [](lv_event_t *) { showWebUiInfo(); },
@@ -1277,14 +1378,14 @@ static void aiRequestTask(void *parameter) {
       http.addHeader("Authorization", "Bearer " + key);
       http.addHeader("Content-Type", "application/json");
       http.addHeader("HTTP-Referer", "https://beluuwuleo1.github.io/Diy-phone/");
-      http.addHeader("X-Title", "DIY Phone CYD");
+      http.addHeader("X-Title", "Orbit Watch CYD");
       DynamicJsonDocument requestDoc(2048);
       requestDoc["model"] = model;
       requestDoc["max_tokens"] = 350;
       JsonArray messages = requestDoc.createNestedArray("messages");
       JsonObject systemMessage = messages.createNestedObject();
       systemMessage["role"] = "system";
-      systemMessage["content"] = "You are the helpful assistant built into DIY Phone. Keep answers concise and clear for a small screen.";
+      systemMessage["content"] = "You are the helpful assistant built into Orbit Watch. Keep answers concise and clear for a small screen.";
       JsonObject userMessage = messages.createNestedObject();
       userMessage["role"] = "user";
       userMessage["content"] = question;
@@ -1428,7 +1529,7 @@ static void startWebUi() {
   webServer.on("/api/status", HTTP_GET, [](){
     DynamicJsonDocument d(1024);
     d["ip"]=WiFi.isConnected()?WiFi.localIP().toString():WiFi.softAPIP().toString(); d["wifi"]=WiFi.isConnected(); d["apIp"]=WiFi.softAPIP().toString();
-    d["ssid"]=WiFi.isConnected()?WiFi.SSID():"DIY-Phone-Setup"; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
+    d["ssid"]=WiFi.isConnected()?WiFi.SSID():"Orbit-Watch-Setup"; d["rssi"]=WiFi.isConnected()?WiFi.RSSI():0;
     d["heap"]=ESP.getFreeHeap()/1024; uint32_t sec=millis()/1000;
     d["uptime"]=String(sec/3600)+"h "+String((sec/60)%60)+"m"; d["bt"]=btEnabled; d["bleConnected"]=bleConnected;
     d["city"]=weatherLocation; d["brightness"]=backlightLevel; d["accent"]=accentColor; d["wallpaper"]=wallpaperColor;
@@ -1507,7 +1608,7 @@ static void startWebUi() {
     prefs.end();
     WiFi.mode(WIFI_AP_STA);
     WiFi.begin(ssid.c_str(), password.c_str());
-    webServer.send(202, "application/json", "{\"ok\":true,\"message\":\"Connection started. Keep DIY-Phone-Setup connected and reopen the dashboard to check status.\"}");
+    webServer.send(202, "application/json", "{\"ok\":true,\"message\":\"Connection started. Keep Orbit-Watch-Setup connected and reopen the dashboard to check status.\"}");
   });
   webServer.on("/api/wifi/scan", HTTP_POST, [](){
     if(WiFi.scanComplete()==WIFI_SCAN_RUNNING){webServer.send(409,"application/json","{\"ok\":false}");return;}
@@ -1680,7 +1781,7 @@ static void startWebUi() {
   });
 
   webServer.begin(); webUiStarted=true;
-  Serial.printf("DIY Phone Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
+  Serial.printf("Orbit Watch Web UI: http://%s:80\\n",WiFi.localIP().toString().c_str());
 }
 static void handleWebActions(){
   if(webBrightness>=0){backlightLevel=webBrightness;webBrightness=-1;ledcWrite(7,backlightLevel);saveAllSettings();}
@@ -1695,7 +1796,7 @@ static bool githubGet(const String &url, String &payload) {
   http.setTimeout(7000);
   if (!http.begin(client, url)) return false;
   http.addHeader("Accept", "application/vnd.github+json");
-  http.addHeader("User-Agent", "DIY-Phone-CYD");
+  http.addHeader("User-Agent", "Orbit-Watch-CYD");
   int code = http.GET();
   bool ok = code == HTTP_CODE_OK;
   if (ok) payload = http.getString();
@@ -1810,7 +1911,7 @@ static void showGithubLive() {
   uint32_t statusColor = strstr(status,"FAIL") ? RED : strstr(status,"SUCCESS") ? GREEN : 0xF2D35C;
   makeLabel(body,status,13,statusColor);
   makeLabel(body,detail,11,DIM);
-  makeLabel(body,"Recent commits · beluuwuleo1/Diy-phone",11,0xF2D35C);
+  makeLabel(body,"Recent commits · Orbit Watch project",11,0xF2D35C);
   if(!count) makeLabel(body,"Waiting for commit data...",10,DIM);
   for(uint8_t i=0;i<count;i++) makeLabel(body,commits[i],10,WHITE);
   makeButton(body,"Refresh",[](lv_event_t *){githubRefreshRequested=true;},nullptr,90,28);
@@ -1924,7 +2025,7 @@ static void flipperBleScan() {
   makeLabel(body, "BLE Scanner / Explorer", 17);
   makeLabel(body, "Scanning nearby advertisements...", 10, DIM);
   lv_timer_handler();
-  if (!btEnabled) startHidPeripheral();
+  if (!btEnabled) startWatchGatt();
   BLEScan *scan = BLEDevice::getScan();
   scan->setActiveScan(true);
   BLEScanResults results = scan->start(4, false);
@@ -1972,8 +2073,9 @@ static void showRemoteControlCode() {
 }
 
 static void styleMinimalPage() {
-  lv_obj_set_style_bg_color(body, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(body, lv_color_hex(M3_BG), 0);
   lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+  lv_obj_set_style_text_color(body, lv_color_hex(M3_TEXT), 0);
   lv_obj_set_style_pad_all(body, 8, 0);
   lv_obj_set_scroll_dir(body, LV_DIR_VER);
   lv_obj_add_flag(body, LV_OBJ_FLAG_SCROLLABLE);
@@ -1981,53 +2083,68 @@ static void styleMinimalPage() {
 }
 
 static void styleMinimalButton(lv_obj_t *b) {
-  lv_obj_set_style_bg_color(b, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_SURFACE_HIGH), LV_STATE_DEFAULT);
+  lv_obj_set_style_bg_color(b, lv_color_hex(M3_PRIMARY), LV_STATE_PRESSED);
   lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(b, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_border_color(b, lv_color_hex(M3_OUTLINE), 0);
   lv_obj_set_style_border_width(b, 1, 0);
-  lv_obj_set_style_radius(b, 8, 0);
-  lv_obj_set_style_text_color(b, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_radius(b, 20, 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_TEXT), 0);
+  lv_obj_set_style_text_color(b, lv_color_hex(M3_ON_PRIMARY), LV_STATE_PRESSED);
+  lv_obj_set_style_shadow_width(b, 0, 0);
 }
 
 static void showHome() {
   clearBody();
   styleMinimalPage();
-  // Watch-inspired home: compact clock face, glanceable status and three bottom actions.
+
+  // Real LVGL home screen: glanceable time and primary actions.
   struct tm ti;
   char timeBuf[16] = "--:--", dateBuf[24] = "TIME NOT SET";
   if (getLocalTime(&ti, 10)) {
     strftime(timeBuf, sizeof(timeBuf), use24Hour ? "%H:%M" : "%I:%M %p", &ti);
-    strftime(dateBuf, sizeof(dateBuf), "%a, %d %b", &ti);
+    strftime(dateBuf, sizeof(dateBuf), "%a  ·  %d %b", &ti);
   }
-  lv_obj_t *face = lv_obj_create(body);
-  lv_obj_set_size(face, SCREEN_W - 28, 142);
-  lv_obj_align(face, LV_ALIGN_TOP_MID, 0, 3);
-  lv_obj_set_style_bg_color(face, lv_color_hex(0x000000), 0);
-  lv_obj_set_style_bg_opa(face, LV_OPA_COVER, 0);
-  lv_obj_set_style_border_color(face, lv_color_hex(0x000000), 0);
-  lv_obj_set_style_border_width(face, 1, 0);
-  lv_obj_set_style_radius(face, 24, 0);
-  lv_obj_set_style_pad_all(face, 8, 0);
-  lv_obj_t *date = makeLabel(face, dateBuf, 12, 0x8EA3BD);
-  lv_obj_align(date, LV_ALIGN_TOP_MID, 0, 3);
-  lv_obj_t *clock = makeLabel(face, timeBuf, 36, 0xF5F8FF);
-  lv_obj_set_width(clock, SCREEN_W - 55);
-  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(clock, LV_ALIGN_CENTER, 0, -7);
-  homeClockLabel = clock;
-  homeDateLabel = date;
-  char glance[64];
-  snprintf(glance, sizeof(glance), "%s  ·  %s", WiFi.isConnected() ? "WIFI ONLINE" : "OFFLINE", btEnabled ? "BT ON" : "BT OFF");
-  lv_obj_t *status = makeLabel(face, glance, 11, WiFi.isConnected() ? 0x68DFA2 : 0x9AA9BC);
-  lv_obj_align(status, LV_ALIGN_BOTTOM_MID, 0, -2);
 
-  const int y = 155, w = (SCREEN_W - 40) / 3;
-  lv_obj_t *apps = makeButton(body, LV_SYMBOL_LIST "\nApps", [](lv_event_t *) { showAppLauncher(); }, nullptr, w, 48);
-  lv_obj_set_pos(apps, 8, y); styleMinimalButton(apps);
+  lv_obj_t *hero = lv_obj_create(body);
+  lv_obj_set_size(hero, SCREEN_W - 16, 132);
+  lv_obj_set_pos(hero, 0, 2);
+  lv_obj_set_style_bg_color(hero, lv_color_hex(M3_SURFACE_CONTAINER), 0);
+  lv_obj_set_style_bg_opa(hero, LV_OPA_COVER, 0);
+  lv_obj_set_style_border_color(hero, lv_color_hex(M3_OUTLINE), 0);
+  lv_obj_set_style_border_width(hero, 1, 0);
+  lv_obj_set_style_radius(hero, 28, 0);
+  lv_obj_set_style_pad_all(hero, 10, 0);
+  lv_obj_clear_flag(hero, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *brand = makeLabel(hero, "ORBIT WATCH", 11, M3_PRIMARY);
+  lv_obj_set_pos(brand, 4, 0);
+  lv_obj_t *date = makeLabel(hero, dateBuf, 12, M3_TEXT_MUTED);
+  lv_obj_set_pos(date, 4, 22);
+  homeDateLabel = date;
+
+  lv_obj_t *clock = makeLabel(hero, timeBuf, 48, M3_TEXT);
+  lv_obj_set_width(clock, SCREEN_W - 48);
+  lv_obj_set_style_text_align(clock, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(clock, LV_ALIGN_CENTER, 0, 1);
+  homeClockLabel = clock;
+
+  char statusLine[72];
+  snprintf(statusLine, sizeof(statusLine), "%s  ·  %s",
+           bleConnected ? "BLE LINKED" : "PHONE NOT LINKED",
+           WiFi.isConnected() ? "WI-FI" : "OFFLINE");
+  lv_obj_t *status = makeLabel(hero, statusLine, 10,
+                               bleConnected ? M3_SUCCESS : M3_TEXT_MUTED);
+  lv_obj_align(status, LV_ALIGN_BOTTOM_LEFT, 4, -1);
+
+  const int y = 145, gap = 6, w = (SCREEN_W - 16 - gap * 2) / 3;
   lv_obj_t *alerts = makeButton(body, "Alerts", [](lv_event_t *) { showNotifications(); }, nullptr, w, 48);
-  lv_obj_set_pos(alerts, 12 + w, y); styleMinimalButton(alerts);
-  lv_obj_t *controls = makeButton(body, LV_SYMBOL_SETTINGS "\nControl", [](lv_event_t *) { showControlCenter(); }, nullptr, w, 48);
-  lv_obj_set_pos(controls, 16 + w * 2, y); styleMinimalButton(controls);
+  lv_obj_set_pos(alerts, 0, y); styleMinimalButton(alerts);
+  lv_obj_t *faces = makeButton(body, "Faces", [](lv_event_t *) { showClock(); }, nullptr, w, 48);
+  lv_obj_set_pos(faces, w + gap, y); styleMinimalButton(faces);
+  lv_obj_t *media = makeButton(body, "Media", [](lv_event_t *) { showMediaStatus(); }, nullptr, w, 48);
+  lv_obj_set_pos(media, (w + gap) * 2, y); styleMinimalButton(media);
+
   lv_obj_add_event_cb(body, homeGestureEvent, LV_EVENT_GESTURE, nullptr);
 }
 

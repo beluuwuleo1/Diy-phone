@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - "optimize/**"
+      - "smartwatch-reboot"
   pull_request:
   workflow_dispatch:
 
