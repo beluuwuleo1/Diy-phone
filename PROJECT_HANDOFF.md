@@ -1,6 +1,6 @@
 # Project Handoff — DIY Smartwatch / Orbit Watch
 
-Last updated: 2027-01-01
+Last updated: 2027-01-02
 Active branch: smartwatch-reboot
 Draft pull request: #9 — https://github.com/beluuwuleo1/Diy-phone/pull/9
 Repository: beluuwuleo1/Diy-phone
@@ -39,13 +39,14 @@ Repository: beluuwuleo1/Diy-phone
 - Diagnosed the actual Pages validator failure from job logs: the page still registered a change handler on removed DOM IDs `emuTarget` and `downloadMerged`, throwing before firmware initialization.
 - Removed the stale merged-download handler from `index.html`; the supported flasher uses the selected display target and four manifest-listed images. The existing CI validator covers missing DOM IDs.
 - The Pages workflow already assembles and checks merged images for both display targets (commit `624fda1`).
+- Follow-up fix commit `d1cb0ee` removed the obsolete `emuTarget` / `downloadMerged` event handler that caused the web-flasher validator to fail.
+- Follow-up handoff commit `2f8b86e` recorded the diagnosis and fix.
+- On 2027-01-02, PR #9 run `53067197724` passed Pages assembly, manifest validation, artifact upload and deployment; run `53067197825` passed both firmware builds and complete flash-image packaging; run `53067197710` passed both firmware builds, APK bundling, Android unit tests and APK build. The release-publish job was skipped as expected for this PR.
 - No physical CYD or Android/Gadgetbridge integration test was performed.
 
 ## Next tasks
-1. Verify the new Pages workflow run after the stale-handler removal passes manifest validation and deployment steps.
-2. Run both PlatformIO environments and fix any compile issues.
-3. Continue the theme pass across control center, launcher, watch-face selection, settings and utilities.
-4. Test clipping, touch targets, contrast and animation on the physical CYD.
-5. Finalize the BLE message schema, bounds, fragmentation, acknowledgements and timeouts.
-6. Implement firmware notification/media/call handlers only after the protocol is finalized.
-7. Update this file after each meaningful coding session.
+1. Continue the theme pass across control center, launcher, watch-face selection, settings and utilities.
+2. Test clipping, touch targets, contrast and animation on the physical CYD when hardware is available.
+3. Finalize the BLE message schema, bounds, fragmentation, acknowledgements and timeouts.
+4. Implement firmware notification/media/call handlers only after the protocol is finalized.
+5. Update this file after each meaningful coding session.
